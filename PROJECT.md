@@ -24,7 +24,7 @@ At an Aadhaar centre, RTO, passport seva kendra, municipal office or bank branch
 1. **Join or book remotely.** A user scans the branch QR code or opens a link and either:
    - **joins the live queue** for a service (a walk-in ticket), or
    - **books a slot window**, e.g. "Tue 10:00–11:00", from home, then checks in on arrival and joins that window's queue.
-2. **Anti-spam by presence.** The branch admin can require the user's phone location to be within N metres (default 500 m) when joining, booking or checking in. They decide which of these need it and what happens if location access is denied.
+2. **Anti-spam by presence.** The branch admin **sets the geofence radius themselves**: a branch default on a map with a live circle preview, overridable per service (50 m – 50 km; preset 500 m). They choose whether joining, booking or checking in requires the user's location to be inside that radius, and what happens if location access is denied.
 3. **Live position and ETA.** The user sees their token, position, estimated wait, and which counter to go to when called.
 4. **Get called when near.** When only N people (or N minutes) are ahead, the user is notified: in-app and web push in Phase 1, with SMS, voice call and IVR "press 1 if you're here" in Phase 2.
 5. **One-button operations.** Staff at the counter (the **Minion**) press **Next**. That marks the current person served and calls the next one. Skip, recall and transfer are one tap each.
@@ -67,13 +67,14 @@ The names **Admin**, **Minion** and **User** are official and appear in the UI.
 
 ```
                 ┌─────────────────────────────────────────────┐
-                │  apps/web  (Next.js, Cloudflare)            │
+                │  apps/web  (Next.js static export,          │
+                │            Cloudflare Pages)                │
                 │  User · Minion · Admin · Display routes     │
                 └──────┬───────────────┬──────────────┬───────┘
                        │ REST (JWT)    │ Auth (OTP)   │ Realtime (subscribe)
                        ▼               ▼              ▼
 ┌──────────────────────────────┐   ┌───────────────────────────────┐
-│ apps/api (Node + Hono)       │   │ Supabase                      │
+│ apps/api (Node+Hono, Fly.io) │   │ Supabase                      │
 │  • HTTP API (all writes)     │──▶│  • Postgres (single DB)       │
 │  • Worker (pg-boss jobs):    │   │  • Auth (phone OTP)           │
 │    notifications, timers,    │──▶│  • Realtime (broadcast)       │
@@ -88,6 +89,7 @@ packages/shared — zod schemas, enums, API contract, pure domain logic, mock fi
 ```
 
 **Ground rules**
+- The **frontend is a static site** (`next build` with `output: 'export'`) on Cloudflare Pages. It has no server, so **all server work lives in the backend on Fly.io**.
 - The **frontend never touches database tables directly.** It uses Supabase only for **Auth** and **Realtime subscriptions**. Every read and write of business data goes through the API.
 - The **API owns every state change.** Queue operations are Postgres transactions with row locks.
 - Realtime messages are **signals with no personal data** ("queue changed, version 812"). Clients then refetch through the API.
@@ -99,12 +101,12 @@ packages/shared — zod schemas, enums, API contract, pure domain logic, mock fi
 |---|---|
 | Monorepo | pnpm workspaces + Turborepo, TypeScript strict |
 | Frontend | Next.js (App Router) + React + Tailwind + shadcn/ui + TanStack Query + react-hook-form, PWA (manifest + service worker) |
-| Frontend hosting | Cloudflare. Full Next.js runs on **Cloudflare Workers** through the OpenNext adapter; Cloudflare **Pages** now only supports static Next.js exports. See SPEC §15. |
+| Frontend hosting | **Cloudflare Pages**, as a static export (`output: 'export'` → `apps/web/out`). Dynamic IDs travel in query strings; short shareable links (`/b/{slug}`, `/t/{id}`) are mapped by Pages `_redirects`. See SPEC §13.2 and §15.3. |
 | Backend | Node 22 + Hono, zod validation, Drizzle ORM + postgres.js |
 | Jobs | pg-boss, a Postgres-backed queue in the same database |
 | Database / Auth / Realtime | Supabase (Postgres, phone OTP auth, Realtime broadcast) in the Mumbai region |
 | Notifications | Web Push (VAPID) in Phase 1. SMS, voice and IVR through a provider adapter in Phase 2 (provider TBD). |
-| Backend hosting | Always-on Node container (Dockerfile), e.g. Railway or Fly.io |
+| Backend hosting | **Fly.io**: Docker container in region `bom` (Mumbai), always-on machine running HTTP API + worker |
 | Maps | Leaflet + OpenStreetMap for the admin location picker (no API key) |
 | Testing | Vitest (domain + API), Playwright (end-to-end happy paths) |
 
@@ -154,8 +156,8 @@ qless/
 | D2 | IVR keypress flow and semantics | Team | Draft in SPEC §11.5, Phase 2 |
 | D3 | Restaurant table and party-size model | Team | Later. `party_size` field reserved. |
 | D4 | Billing model | Team | Parked |
-| D5 | Backend host (Railway vs Fly.io vs other) | Team | Default Railway. Any always-on container host works. |
-| D6 | Next.js on Cloudflare: OpenNext (stable) vs vinext (Cloudflare's new default, beta) | Team | Default OpenNext. The frontend has no server logic, so it can switch. |
+| D5 | Backend host | Team | **Decided: Fly.io** (`bom` region) |
+| D6 | Frontend host | Team | **Decided: Cloudflare Pages**, Next.js static export |
 
 ## 10. Getting started (once scaffolded)
 

@@ -76,7 +76,7 @@ When creating a branch, the Admin picks a type. The type only **pre-fills defaul
 4. If the admin requires an acknowledgement, a checkbox appears: *"I have the documents listed above"*.
 5. If a geofence is required: the browser asks for location → the server verifies it.
    - Inside radius → continue.
-   - Outside → "You need to be within 500 m of {branch}. You're about 2.4 km away."
+   - Outside → "You need to be within {radius} of {branch}. You're about 2.4 km away." ({radius} is whatever the admin set.)
    - Denied or unavailable → **blocked** or **allowed but flagged as unverified**, depending on the admin's setting.
 6. Ticket created → **Ticket page**: *"Hi Ravi — Token A-042"*, position (#7), ETA (~35 min), status, and buttons **Push me back** and **Leave queue**. The user is prompted to **turn on notifications** and to **add to home screen**.
 
@@ -135,7 +135,7 @@ When creating a branch, the Admin picks a type. The type only **pre-fills defaul
 ### 6.3 Admin
 
 **A1 — Onboarding (P0)**
-1. `/admin` → phone OTP → *"Create your branch"*: name, type (Public service / Restaurant / Other), address, **location on a map** (or "use my current location"), operating hours.
+1. `/admin` → phone OTP → *"Create your branch"*: name, type (Public service / Restaurant / Other), address, **location on a map** (or "use my current location"), **geofence radius** (a slider plus a number in metres, drawn as a circle on the map; preset 500 m for public service and 1000 m for restaurant), operating hours.
 2. Lands on the dashboard with a checklist: add services → add counters → add minions → print QR.
 
 **A2 — Configure services (P0)**
@@ -222,6 +222,7 @@ When creating a branch, the Admin picks a type. The type only **pre-fills defaul
 | A-10 | QR codes and display link | P0 |
 | A-11 | Branch-level settings: active-ticket limit and scope, daily limit, display name format, voice announcements | P0 |
 | A-12 | Service-time suggestion (actual vs configured) with one-click apply | P0 |
+| A-16 | **Admin sets the geofence radius**: a branch default chosen at onboarding, plus a per-service override, both with a live map circle preview; "apply to all services" when the default changes | P0 |
 | A-13 | Insights dashboard and heatmap | P1 |
 | A-14 | Priority lanes configuration | **P2** |
 | A-15 | Notification provider selection, SMS/voice/IVR settings | **P2** |
@@ -243,6 +244,7 @@ Every setting has a default (from the branch-type preset) and is validated by th
 | Setting | Options | Default |
 |---|---|---|
 | Operating hours | Weekly schedule (multiple ranges per day) | Mon–Sat 09:30–17:30 |
+| **Default geofence radius** | Metres, 50 m – 50 km, set on the map with a circle preview. New services inherit it. | 500 m (restaurant 1000 m) |
 | Active tickets per user | Max N, scope `branch` or `service` | 1 per branch |
 | Daily tickets per user | N | 3 |
 | Display name format | `first_name_initial` (Ravi K.) · `masked` (R*** K.) · `token_only` | `first_name_initial` |
@@ -257,7 +259,7 @@ Every setting has a default (from the branch-type preset) and is validated by th
 | | Max waiting (queue cap) | number or none |
 | | Ratio booked : walk-in (hybrid) | e.g. 2:1 |
 | Presence | Geofence on join / booking / check-in | three on/off toggles |
-| | Radius | 50 m – 50 km (default 500 m) |
+| | **Radius (admin-set)** | 50 m – 50 km. Starts at the branch default; the admin can change it per service, with the circle shown on the map. |
 | | When location is denied or unavailable | `block` · `allow_flagged` |
 | Slots | Window length, capacity per window, weekly schedule (defaults to branch hours) | |
 | | Booking horizon (days), booking cutoff (min before start) | |

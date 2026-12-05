@@ -37,8 +37,8 @@ This spec is written so that **frontend and backend can be built in parallel by 
    │  ② REST  https://api.qless…/v1/*   Authorization: Bearer <JWT>
    │  ③ Supabase Realtime: subscribe to broadcast topics (read-only signals)
    ▼
- apps/web (Next.js on Cloudflare) ── static UI + client logic only; no DB access; no business logic on the server
- apps/api (Node 22, Hono)
+ apps/web (Next.js static export on Cloudflare Pages) ── static HTML/JS only; no server, no DB access
+ apps/api (Node 22, Hono) on Fly.io, region bom (Mumbai)
    ├─ HTTP layer: validate (zod) → authenticate (JWKS) → authorise (role/branch) → use-case
    ├─ Use-cases: Postgres transactions with row locks → return { result, effects }
    ├─ Effects (after commit): publish realtime signals, enqueue jobs
@@ -103,8 +103,8 @@ qless/
 | Realtime publish | `@supabase/supabase-js` server client, Broadcast over HTTP | |
 | Web push | `web-push` | VAPID |
 | Frontend | Next.js (App Router, latest stable), React 19, Tailwind CSS 4, shadcn/ui, TanStack Query 5, react-hook-form, `qrcode`, Leaflet + react-leaflet, MSW 2 | |
-| Hosting (web) | Cloudflare Workers via `@opennextjs/cloudflare` | §15.3 |
-| Hosting (api) | Docker container (Railway default) | Always-on, because the worker must keep running |
+| Hosting (web) | **Cloudflare Pages**, static export (`output: 'export'`) | §13.2, §15.3 |
+| Hosting (api) | **Fly.io**, Docker, region `bom`, 1 always-on machine | §15.3. Always-on because the worker must keep running. |
 | DB/Auth/Realtime | Supabase, region `ap-south-1` (Mumbai) | |
 | Tests | Vitest, Playwright | |
 | Lint/format | ESLint (typescript-eslint), Prettier | |
@@ -472,6 +472,7 @@ export const WeeklySchedule = z.object({
 
 export const BranchSettings = z.object({
   operatingHours: WeeklySchedule,
+  defaultGeofenceRadiusMeters: z.number().int().min(50).max(50_000), // admin-set at onboarding; new services inherit it
   activeTicketLimit: z.object({ max: z.number().int().min(1).max(10), scope: z.enum(['branch','service']) }),
   dailyTicketLimitPerUser: z.number().int().min(1).max(50),
   display: z.object({
@@ -499,7 +500,7 @@ export const ServiceConfig = z.object({
     onJoin: z.boolean(),
     onBooking: z.boolean(),
     onCheckIn: z.boolean(),
-    radiusMeters: z.number().int().min(50).max(50_000),
+    radiusMeters: z.number().int().min(50).max(50_000),     // ADMIN-SET per service; initialised from branch default
     onLocationUnavailable: z.enum(['block','allow_flagged']),
     maxAccuracyMeters: z.number().int().min(50).max(5_000),  // worse fixes count as "unavailable"
   }),
@@ -567,6 +568,11 @@ export const MinionPermissions = z.object({
 ### 6.4 Presets (`config/presets.ts`)
 
 `presetFor(type: BranchType) → { branchSettings, serviceConfig }`. Values follow the PRD §5 table. `other` uses the `public_service` values with `mode='walk_in'`.
+
+**Geofence radius is always admin-chosen:**
+- The preset only pre-fills the onboarding radius field (500 m, or 1000 m for restaurants). Whatever the admin enters is saved as `branch.settings.defaultGeofenceRadiusMeters`.
+- New services get `presence.radiusMeters = defaultGeofenceRadiusMeters`. The admin can then override it per service.
+- Changing the branch default does **not** silently change existing services. The PATCH accepts `applyRadiusToAllServices: true`, which the UI offers as a checkbox.
 
 When a branch is created, the API also creates **starter services** for the type (the Admin can delete or edit them):
 - `public_service`: *General Enquiry* (`G`, walk_in), *Document Submission* (`D`, hybrid).
@@ -749,7 +755,7 @@ d = haversineMeters(branch, loc)
 tolerance = min(loc.accuracy, 150)
 return d - tolerance <= radiusMeters ? {ok, verified:true, d} : GEOFENCE_OUTSIDE
 ```
-Being **outside** the radius is always a block. The `allow_flagged` policy only applies when location is unavailable. The client runs the same function first to show a fast error. The server's result is authoritative.
+`radiusMeters` is the admin-set value from the service config (§6.4). Being **outside** the radius is always a block. The `allow_flagged` policy only applies when location is unavailable. The client runs the same function first to show a fast error. The server's result is authoritative.
 
 ### 7.12 Slot generation (`domain/slots.ts` + job)
 `generateWindows(schedule, windowMinutes, capacity, fromDate, days, tz)` → `[{startsAt, endsAt, capacity}]`. Each schedule range is cut into consecutive windows; a trailing partial window shorter than half the window length is dropped.
@@ -944,9 +950,9 @@ CreateTicketBody =
 #### Admin
 | Method | Path | Request | Response |
 |---|---|---|---|
-| POST | `/v1/admin/branches` | `{ name, type, address, lat, lng, operatingHours? }` (auth: user) | `201 { branch, staff }` creates the branch, admin staff row and starter services |
+| POST | `/v1/admin/branches` | `{ name, type, address, lat, lng, geofenceRadiusMeters, operatingHours? }` (auth: user) | `201 { branch, staff }` creates the branch, admin staff row and starter services (which inherit the radius) |
 | GET | `/v1/admin/branch` | — | `BranchAdmin` (incl. settings) |
-| PATCH | `/v1/admin/branch` | `Partial<{ name, address, lat, lng, settings: DeepPartial<BranchSettings> }>` | `BranchAdmin` |
+| PATCH | `/v1/admin/branch` | `Partial<{ name, address, lat, lng, settings: DeepPartial<BranchSettings>, applyRadiusToAllServices: boolean }>` | `BranchAdmin` |
 | GET | `/v1/admin/services` | — | `{ items: ServiceAdmin[] }` |
 | POST | `/v1/admin/services` | `{ name, description?, tokenPrefix, config?: DeepPartial<ServiceConfig> }` | `201 ServiceAdmin` (+ enqueue slots.generate) |
 | GET / PATCH / DELETE | `/v1/admin/services/:id` | PATCH: same fields as POST | `ServiceAdmin` / `204` (soft delete; refused with `409` if there are active tickets unless `?force=true`, which cancels them) |
@@ -1061,7 +1067,7 @@ Registry: `web_push` → `WebPushAdapter`. `sms`, `voice` and `whatsapp` → `Mo
 
 ### 11.2 Web push
 - VAPID keys are in env. The frontend registers `/sw.js`, calls `pushManager.subscribe({ userVisibleOnly: true, applicationServerKey })`, and POSTs the subscription.
-- Payload: `{ title, body, url: '/t/{ticketId}', tag: 'ticket-{id}', renotify: true, requireInteraction: trigger === 'called' }`.
+- Payload: `{ title, body, url: '/ticket/?id={ticketId}', tag: 'ticket-{id}', renotify: true, requireInteraction: trigger === 'called' }`.
 - The service worker shows the notification. On click it focuses or opens `url`.
 - A user can have several subscriptions. Send to all of them. Responses 404 or 410 → prune.
 
@@ -1111,7 +1117,7 @@ Keyed by `trigger`, English strings with `{var}` placeholders, as in PRD §9. Va
 - Location: only `geo_distance_m` and `geo_verified` are stored. **Raw coordinates are never stored.**
 
 ### 12.5 Transport and misc
-- CORS allowlist: `WEB_ORIGIN` (comma-separated). HTTPS everywhere.
+- CORS allowlist: `WEB_ORIGIN` (comma-separated exact origins: the custom domain + `https://<project>.pages.dev`) plus `WEB_ORIGIN_PATTERN` (regex for Pages preview deployments, e.g. `^https://[a-z0-9-]+\.qless-web\.pages\.dev$`). HTTPS everywhere.
 - Secrets live only in API env. The web app gets only the `NEXT_PUBLIC_*` publishable keys.
 - Structured JSON logs (pino) with requestId, userId and branchId. No OTPs or full phone numbers in logs.
 
@@ -1121,7 +1127,8 @@ Keyed by `trigger`, English strings with `{var}` placeholders, as in PRD §9. Va
 
 ### 13.1 Principles
 - **One Next.js app, four surfaces**, split by route groups with separate layouts. Each surface's bundle stays small (no admin code in user routes).
-- **Pure client of the API.** No server actions and no DB access. Pages are client components with a thin server layout for metadata. Hosting can move between Cloudflare Workers and a static export without changes to business logic.
+- **Static export, pure client of the API.** `next.config.ts` sets `output: 'export'`, `trailingSlash: true` and `images: { unoptimized: true }`. `next build` writes plain HTML/JS/CSS to `apps/web/out`, which is deployed to **Cloudflare Pages**. Because there is no server at runtime, these are **not allowed**: Server Actions, route handlers (`app/api/*`), `middleware.ts`, `cookies()`/`headers()`, dynamic `fetch` in server components, ISR, `next/image` optimisation, and `redirects`/`rewrites`/`headers` in `next.config` (use Pages `public/_redirects` and `public/_headers` instead). Pages are client components (`'use client'`) under a static layout. All data comes from the Fly.io API at runtime.
+- **No dynamic route segments** (`[slug]`, `[id]`). A static export can only pre-render known paths, and branches and tickets are created at runtime. IDs travel in the **query string** (`/ticket/?id=…`), read with `useSearchParams()` inside a `<Suspense>` boundary (required for static export). Short, pretty links for QR codes, SMS and push are kept by **Cloudflare Pages `_redirects`** (§13.2.1).
 - **Mobile-first**; the admin is also usable on a laptop.
 - **Mock-first development**: with `NEXT_PUBLIC_API_MOCKING=true`, MSW serves responses from `shared/fixtures`. Contract types come from `shared`.
 
@@ -1129,41 +1136,49 @@ Keyed by `trigger`, English strings with `{var}` placeholders, as in PRD §9. Va
 
 ```
 apps/web/
-├─ public/  sw.js  manifest.webmanifest  icons/  sounds/called.mp3
+├─ public/
+│  ├─ _redirects                         # Cloudflare Pages: pretty links → static pages (§13.2.1)
+│  ├─ _headers                           # Cloudflare Pages: security + caching headers (§13.2.2)
+│  ├─ sw.js  manifest.webmanifest  icons/  sounds/called.mp3
 ├─ src/
-│  ├─ app/
+│  ├─ app/                               # every route is a static page; params via ?query
 │  │  ├─ layout.tsx                      # html shell, fonts, Providers (QueryClient, Auth, Toaster)
-│  │  ├─ page.tsx                        # landing: what is Qless + "enter branch code"
-│  │  ├─ login/page.tsx                  # phone → OTP → name; ?next= redirect
+│  │  ├─ page.tsx                        # /            landing: what is Qless + "enter branch code"
+│  │  ├─ not-found.tsx                   # → out/404.html (served by Pages for unknown paths)
+│  │  ├─ login/page.tsx                  # /login/?next=…        phone → OTP → name
 │  │  ├─ (user)/
-│  │  │  ├─ b/[slug]/page.tsx            # branch
-│  │  │  ├─ b/[slug]/s/[serviceId]/page.tsx   # service: join / book
-│  │  │  ├─ t/[ticketId]/page.tsx        # live ticket
-│  │  │  └─ me/page.tsx                  # my tickets + profile
+│  │  │  ├─ branch/page.tsx              # /branch/?s={slug}
+│  │  │  ├─ service/page.tsx             # /service/?s={slug}&id={serviceId}   join / book
+│  │  │  ├─ ticket/page.tsx              # /ticket/?id={ticketId}               live ticket
+│  │  │  └─ me/page.tsx                  # /me/                                  my tickets + profile
 │  │  ├─ minion/
-│  │  │  ├─ page.tsx                     # guard → counter picker
-│  │  │  └─ counter/[counterId]/page.tsx # console
+│  │  │  ├─ page.tsx                     # /minion/                              guard → counter picker
+│  │  │  └─ console/page.tsx             # /minion/console/?counter={counterId}
 │  │  ├─ admin/
-│  │  │  ├─ layout.tsx                   # sidebar shell, staff guard (role admin)
-│  │  │  ├─ onboarding/page.tsx
-│  │  │  ├─ page.tsx                     # live dashboard
-│  │  │  ├─ services/page.tsx  services/new/page.tsx  services/[id]/page.tsx (tabs)
-│  │  │  ├─ services/[id]/slots/page.tsx
+│  │  │  ├─ layout.tsx                   # sidebar shell, staff guard (role admin), client-side
+│  │  │  ├─ onboarding/page.tsx          # /admin/onboarding/
+│  │  │  ├─ page.tsx                     # /admin/                               live dashboard
+│  │  │  ├─ services/page.tsx            # /admin/services/
+│  │  │  ├─ services/new/page.tsx        # /admin/services/new/
+│  │  │  ├─ services/edit/page.tsx       # /admin/services/edit/?id={serviceId}  (tabs)
+│  │  │  ├─ services/slots/page.tsx      # /admin/services/slots/?id={serviceId}
 │  │  │  ├─ counters/page.tsx
 │  │  │  ├─ minions/page.tsx
 │  │  │  ├─ insights/page.tsx
 │  │  │  ├─ share/page.tsx               # QR codes, links, display link
-│  │  │  └─ settings/page.tsx            # branch settings
-│  │  ├─ display/[slug]/page.tsx         # TV board
-│  │  └─ dev/inbox/page.tsx              # dev only
+│  │  │  └─ settings/page.tsx            # branch settings (incl. default geofence radius)
+│  │  ├─ display/page.tsx                # /display/?s={slug}&services=a,b       TV board
+│  │  └─ dev/inbox/page.tsx              # dev only (hidden unless NEXT_PUBLIC_DEV_TOOLS)
 │  ├─ components/
 │  │  ├─ ui/                             # shadcn primitives
 │  │  ├─ common/  PhoneInput, OtpInput, StatusPill, Countdown, EmptyState, ErrorState, OfflineBanner, QrCode
 │  │  ├─ user/    ServiceCard, JoinSheet, SlotPicker, HeatmapGrid, TicketHero, PositionMeter, CalledAlert, NotificationPrompt, RequirementsList
 │  │  ├─ minion/  CurrentTicketCard, NextButton, ActionBar, UpNextList, ServicePicker, TransferDialog, CheckInSearch
-│  │  ├─ admin/   ServiceConfigForm (tabs), ScheduleEditor, MapPicker, LiveServiceTable, CounterGrid, MinionForm, SuggestionCard, InsightsCharts
+│  │  ├─ admin/   ServiceConfigForm (tabs), ScheduleEditor, MapPicker, GeofenceRadiusField, LiveServiceTable, CounterGrid, MinionForm, SuggestionCard, InsightsCharts
 │  │  └─ display/ NowServingGrid, UpNextColumn, AnnouncementTicker
 │  ├─ lib/
+│  │  ├─ routes.ts         # typed URL builders: routes.ticket(id) → '/ticket/?id=…', routes.pretty.ticket(id) → '/t/…'
+│  │  ├─ useParam.ts       # useRequiredParam('id') → string | renders NotFound if missing (wraps useSearchParams)
 │  │  ├─ api.ts            # createClient(contract, { baseUrl, getToken }) from shared; ApiError class
 │  │  ├─ supabase.ts       # browser client (auth + realtime only)
 │  │  ├─ auth.tsx          # AuthProvider, useSession(), requireAuth redirect helper
@@ -1176,11 +1191,52 @@ apps/web/
 │  │  └─ queryKeys.ts      # central TanStack Query keys
 │  ├─ messages/en.ts       # all UI strings (i18n-ready)
 │  └─ mocks/  browser.ts  handlers.ts (generated from contract + fixtures)
-├─ next.config.ts  open-next.config.ts  wrangler.jsonc  tailwind/postcss config
+├─ next.config.ts           # output:'export', trailingSlash:true, images.unoptimized:true
+└─ tailwind/postcss config
 ```
 
+#### 13.2.1 Pretty links (`public/_redirects`)
+
+**Shareable** URLs (printed QR codes, SMS, push notifications, invite text, display link) always use the short form. Pages redirects them (302) to the static page, so the browser ends up on the query-string URL that `useSearchParams` can read.
+
+```
+# public/_redirects  (Cloudflare Pages; first match wins; placeholders = one path segment)
+/b/:slug/:serviceId   /service/?s=:slug&id=:serviceId   302
+/b/:slug              /branch/?s=:slug                  302
+/t/:ticketId          /ticket/?id=:ticketId             302
+/d/:slug              /display/?s=:slug                 302
+/m                    /minion/                          302
+/a                    /admin/                           302
+```
+
+| Shareable link | Lands on | Used in |
+|---|---|---|
+| `{APP_URL}/b/{slug}` | `/branch/?s={slug}` | Branch QR code, links |
+| `{APP_URL}/b/{slug}/{serviceId}` | `/service/?s={slug}&id={serviceId}` | Per-service QR code |
+| `{APP_URL}/t/{ticketId}` | `/ticket/?id={ticketId}` | Push / SMS / voice-call links |
+| `{APP_URL}/d/{slug}` | `/display/?s={slug}` | Display board link |
+| `{APP_URL}/m` | `/minion/` | Minion invite text |
+
+**In-app** navigation goes straight to the static URL through `lib/routes.ts`, with no redirect hop. Nobody writes URL strings by hand. `DisplayBoard.joinUrl` and notification payload URLs are built by the API in the pretty form.
+
+#### 13.2.2 Headers (`public/_headers`)
+
+```
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: geolocation=(self), camera=(), microphone=()
+  Content-Security-Policy: default-src 'self'; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://<api-host>.fly.dev https://api.<domain>; img-src 'self' data: https://*.tile.openstreetmap.org; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'
+/_next/static/*
+  Cache-Control: public, max-age=31536000, immutable
+/sw.js
+  Cache-Control: no-cache
+```
+`<api-host>` and `<domain>` are filled in at M0. A wrong `connect-src` breaks every API call, so check this first if fetches fail after deployment.
+
 ### 13.3 Cross-cutting behaviour
-- **Auth guard**: user pages that need auth (`/t/*`, `/me`, join and book actions) redirect to `/login?next=…`. Browsing branch and service pages is public. Login asks for a name if `GET /v1/me` returns `name = null`.
+- **Guards are client-side** (there's no middleware in a static export). A `<RequireAuth>` / `<RequireStaff>` wrapper waits for the Supabase session to load from localStorage and shows a skeleton until it does. The API remains the real security boundary.
+- **Auth guard**: user pages that need auth (`/ticket/`, `/me/`, join and book actions) redirect to `/login/?next=<url-encoded current path+query>`. Browsing branch and service pages is public. Login asks for a name if `GET /v1/me` returns `name = null`.
 - **Staff guard**: `/minion` and `/admin` call `GET /v1/staff/me`. `NOT_STAFF` → explainer screen. Admin with no branch → `/admin/onboarding`. Several memberships → branch switcher (stored in localStorage, sent as `X-Branch-Id`).
 - **Query keys**: `['branch', slug]`, `['ticket', id]`, `['myTickets']`, `['slots', serviceId, date]`, `['heatmap', serviceId]`, `['console', counterId]`, `['admin','live']`, `['admin','services']`, `['admin','queue', serviceId]`, `['display', slug]`.
 - **Realtime → invalidation map**: `queue.updated(serviceIds)` → `branch`, `console`, `admin.live`, `admin.queue(serviceIds)`, `display`, and the open `ticket` query. `ticket.updated` → `ticket(id)` and `myTickets`.
@@ -1189,19 +1245,19 @@ apps/web/
 
 ### 13.4 Screen specs
 
-**Branch page `/b/[slug]`**
+**Branch page `/branch/?s={slug}`** (shared as `/b/{slug}`)
 - Header: name, address (opens maps), open/closed today, announcement banner.
 - Service cards: name, mode badge ("Walk-in" / "Book a slot" / both), waiting count, "~25 min", status. Tap → service page.
 - States: loading skeleton · not found ("Check the QR code / link") · branch closed (show next opening).
 
-**Service page `/b/[slug]/s/[serviceId]`**
+**Service page `/service/?s={slug}&id={serviceId}`** (shared as `/b/{slug}/{serviceId}`)
 - Description and requirements list.
 - **Join queue** CTA (if mode allows and the service is open):
-  1. Ensure auth → 2. if `requireAcknowledgement`, a checkbox gates the button → 3. if `presence.onJoin`, `getLocation()` with a spinner "Checking you're near {branch}…" and a client pre-check with `evaluateGeofence` → 4. `POST /tickets` → navigate to `/t/{id}`.
+  1. Ensure auth → 2. if `requireAcknowledgement`, a checkbox gates the button → 3. if `presence.onJoin`, `getLocation()` with a spinner "Checking you're near {branch}…" and a client pre-check with `evaluateGeofence` → 4. `POST /tickets` → navigate to `routes.ticket(id)`.
   - Location denied: if the policy is block, show how to enable location (browser-specific tips) with a retry; otherwise continue (flagged).
 - **Book a slot** CTA → `SlotPicker`: date chips (today … horizon), window list with remaining capacity and greyed-out full or past windows, and `HeatmapGrid` (when `showHeatmap`) highlighting the selected day's hours. Confirm sheet → `POST /tickets {type:'booking'}`.
 
-**Ticket page `/t/[ticketId]`** (the most important user screen)
+**Ticket page `/ticket/?id={ticketId}`** (shared as `/t/{ticketId}`; the most important user screen)
 - `TicketHero`: "Hi {name}", a large token, status pill, service and branch.
 - By status:
   - `booked`: window time, check-in opens at …, a **Check in** button (enabled within the window; geofence flow if required), cancel.
@@ -1212,11 +1268,11 @@ apps/web/
 - `NotificationPrompt` card when push isn't enabled (explains the iOS add-to-home-screen requirement).
 - Subscribes to `ticket:{id}` and `branch:{branchId}`.
 
-**Login `/login`**: phone (10 digits, +91 fixed) → OTP (6 boxes, autofill `one-time-code`, resend after 30 s) → name (first time) → redirect.
+**Login `/login/`**: phone (10 digits, +91 fixed) → OTP (6 boxes, autofill `one-time-code`, resend after 30 s) → name (first time) → redirect.
 
 **Minion counter picker `/minion`**: cards for allowed counters with status. Open → console. Shows "In use by {name}" if taken.
 
-**Minion console `/minion/counter/[counterId]`**
+**Minion console `/minion/console/?counter={counterId}`**
 - Top bar: counter name, a services chip list with waiting counts, a pause/close menu.
 - `CurrentTicketCard`: huge token, name, service, "waiting 23 min", badges ("Location unverified", "Docs ✓", "Booked 10:00").
 - `NextButton`: ≥ 30% of the viewport height, full width, label "NEXT" plus a sub-label for the next token. Sends `expectedCurrentTicketId`. Disabled while in flight. Haptic feedback on success. If the result is `stale`, the console refreshes silently.
@@ -1227,19 +1283,21 @@ apps/web/
 - Empty state: "No one waiting 🎉".
 - Install prompt (PWA) on first visit.
 
-**Admin onboarding**: step 1 name + type cards (Public service / Restaurant / Other, with a short description of the preset) → step 2 address + `MapPicker` (Leaflet, draggable pin, "use my location") → step 3 operating hours (`ScheduleEditor`) → create → dashboard with a setup checklist.
+**Admin onboarding**: step 1 name + type cards (Public service / Restaurant / Other, with a short description of the preset) → step 2 address + `MapPicker` (Leaflet, draggable pin, "use my location") + **`GeofenceRadiusField`** → step 3 operating hours (`ScheduleEditor`) → create → dashboard with a setup checklist.
 
-**Admin services `/admin/services/[id]`**: tabs matching the PRD §8 groups, each a section of `ServiceConfigForm` (react-hook-form + `zodResolver(ServiceConfig)`). Unsaved-changes guard. Mode change shows or hides the Slots tab and the ratio field. Slots sub-page: a calendar list of windows with booked/capacity and inline edits for capacity and block.
+**`GeofenceRadiusField`** (used in onboarding, branch settings and the service Presence tab): a number input in metres (50–50,000) plus a log-scale slider with quick chips (100 m · 250 m · 500 m · 1 km · 2 km · 5 km). The value is drawn live as a translucent **circle on the Leaflet map** around the branch pin, and the map auto-zooms to fit the circle. Helper text: *"People must be inside this circle to join (when presence checks are on). Indoor GPS can be off by 50–150 m; we allow for that."* In branch settings, changing the default shows a checkbox *"Also apply to all existing services"*, which sends `applyRadiusToAllServices`.
+
+**Admin services `/admin/services/edit/?id={serviceId}`**: tabs matching the PRD §8 groups, each a section of `ServiceConfigForm` (react-hook-form + `zodResolver(ServiceConfig)`). The **Presence** tab has the three on/off toggles (join / booking / check-in), the `GeofenceRadiusField` (pre-filled from the branch default, with a "reset to branch default" link), and the location-unavailable policy. Unsaved-changes guard. Mode change shows or hides the Slots tab and the ratio field. Slots sub-page: a calendar list of windows with booked/capacity and inline edits for capacity and block.
 
 **Admin live `/admin`**: `LiveServiceTable` (waiting, booked-not-arrived, now serving, avg wait, ETA, status toggle) · `CounterGrid` (status, minion, current, served) · totals · "Post announcement" · drill-down drawer with the service queue (remove ticket) · `SuggestionCard`s.
 
-**Admin minions**: table (name, phone, status invited/active, counters, permissions) and an add/edit form. Copyable invite text: "Open {APP_URL}/minion and log in with {phone}".
+**Admin minions**: table (name, phone, status invited/active, counters, permissions) and an add/edit form. Copyable invite text: "Open {APP_URL}/m and log in with {phone}".
 
 **Admin share**: QR codes for the branch and each service (SVG/PNG download, printable A4 poster with branch name and instructions), copy link, display board link (with service filter).
 
 **Admin insights**: KPIs, a daily line chart, the heatmap, per-service and per-counter tables, suggestions. Charts use a lightweight library (e.g. Recharts).
 
-**Display `/display/[slug]`**: dark, high-contrast, 16:9. Left: `NowServingGrid` (counter → token + name, highlighted for 10 s after a call). Right: `UpNextColumn` per service + QR code to join. Bottom: `AnnouncementTicker`. A "Tap to enable sound" overlay on first load (browser autoplay policy). Voice uses `speechSynthesis` with an `en-IN` voice, repeated twice. Fullscreen button. Auto-reconnect.
+**Display `/display/?s={slug}`** (shared as `/d/{slug}`): dark, high-contrast, 16:9. Left: `NowServingGrid` (counter → token + name, highlighted for 10 s after a call). Right: `UpNextColumn` per service + QR code to join. Bottom: `AnnouncementTicker`. A "Tap to enable sound" overlay on first load (browser autoplay policy). Voice uses `speechSynthesis` with an `en-IN` voice, repeated twice. Fullscreen button. Auto-reconnect.
 
 ### 13.5 Design system
 - Tailwind theme tokens: `primary` (deep teal), status colours (waiting = blue, called = amber/pulsing, served = green, skipped = orange, ended = grey), always paired with an icon and label.
@@ -1260,11 +1318,13 @@ apps/web/
 
 ```
 apps/api/
-├─ Dockerfile
+├─ Dockerfile               # built from repo root (§15.3.2)
+├─ fly.toml                 # Fly.io app config (§15.3.2)
 ├─ drizzle.config.ts
 ├─ src/
 │  ├─ index.ts              # boots HTTP server (+ worker if RUN_WORKER=true)
-│  ├─ worker.ts             # standalone worker entry (for later split)
+│  ├─ worker.ts             # standalone worker entry (for later split via Fly [processes])
+│  ├─ migrate.ts            # runs drizzle migrations + supabase/sql/rls.sql; Fly release_command
 │  ├─ app.ts                # Hono app: middleware chain + route mounting
 │  ├─ env.ts                # zod-validated process.env
 │  ├─ db/
@@ -1329,28 +1389,30 @@ export async function withTx<T>(fn: (tx: Tx, fx: Effect[]) => Promise<T>): Promi
 
 ### 15.1 Environment variables
 
-`apps/web` (`.env.local`; Cloudflare vars)
+`apps/web` (`.env.local` locally; **Cloudflare Pages → Settings → Environment variables** for Production and Preview). Because the site is a static export, these are **baked in at build time**: changing one needs a redeploy. Never put secrets here.
 | Var | Example |
 |---|---|
-| `NEXT_PUBLIC_APP_URL` | `https://qless.example.com` |
-| `NEXT_PUBLIC_API_URL` | `https://api.qless.example.com` |
+| `NEXT_PUBLIC_APP_URL` | `https://qless.example.com` (or `https://qless-web.pages.dev`) |
+| `NEXT_PUBLIC_API_URL` | `https://qless-api.fly.dev` (or `https://api.qless.example.com`) |
 | `NEXT_PUBLIC_SUPABASE_URL` | `https://xyz.supabase.co` |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | (anon/publishable key) |
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | … |
 | `NEXT_PUBLIC_API_MOCKING` | `false` |
 | `NEXT_PUBLIC_DEV_TOOLS` | `true` in demo (shows dev inbox and simulate buttons) |
 
-`apps/api`
+`apps/api` (`.env` locally; **`fly secrets set …`** for secrets, `[env]` in `fly.toml` for non-secrets)
 | Var | Notes |
 |---|---|
-| `PORT` | `8787` |
-| `DATABASE_URL` | Supabase pooled connection (app queries) |
-| `DATABASE_DIRECT_URL` | Direct or session-mode connection (pg-boss, migrations) |
+| `PORT` | `8787` (matches `internal_port` in `fly.toml`) |
+| `DATABASE_URL` | Supabase **transaction pooler** (port 6543) for app queries; set `prepare: false` in postgres.js |
+| `DATABASE_DIRECT_URL` | Supabase **session pooler** (port 5432 on the pooler host, IPv4) for pg-boss and migrations. The direct DB host is IPv6-only unless you buy the IPv4 add-on. Fly machines do have outbound IPv6, so either works. |
 | `SUPABASE_URL` | |
 | `SUPABASE_SECRET_KEY` | service-role/secret key, used **only** for Realtime broadcast |
 | `SUPABASE_JWKS_URL` | `${SUPABASE_URL}/auth/v1/.well-known/jwks.json` |
 | `SUPABASE_JWT_SECRET` | optional legacy fallback |
-| `WEB_ORIGIN` | CORS allowlist, comma-separated |
+| `WEB_ORIGIN` | CORS allowlist, comma-separated: `https://qless.example.com,https://qless-web.pages.dev` |
+| `WEB_ORIGIN_PATTERN` | Regex for Pages preview URLs: `^https://[a-z0-9-]+\.qless-web\.pages\.dev$` |
+| `APP_URL` | Same as the web's `NEXT_PUBLIC_APP_URL`. Used to build pretty links (`/t/{id}`, `/b/{slug}`) in notifications and the display board. |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | `mailto:` address of the team |
 | `NOTIFY_SMS_PROVIDER`, `NOTIFY_VOICE_PROVIDER`, `NOTIFY_WHATSAPP_PROVIDER` | `mock` |
 | `RUN_WORKER` | `true` |
@@ -1371,10 +1433,115 @@ Test OTP numbers (local `config.toml`, mirrored in the cloud dashboard):
 `+919000000001` → admin, `+919000000002` → minion 1, `+919000000003` → minion 2, `+919000000010..19` → users. OTP `123456`.
 
 ### 15.3 Deployment
-- **Web → Cloudflare.** Cloudflare Pages now only hosts static Next.js exports; full Next.js runs on **Cloudflare Workers** (with Static Assets). Default: `@opennextjs/cloudflare` (`opennextjs-cloudflare build && wrangler deploy`), connected to the Git repo through Workers Builds. Alternative: Cloudflare's `vinext` (beta). Because the app has no server-side business logic, a static export to Pages is also possible later if every dynamic route moves to query parameters. Not recommended, because QR URLs like `/b/{slug}` are nicer.
-- **API → container.** `apps/api/Dockerfile` (multi-stage, `node:22-slim`, `pnpm deploy --filter api`). Host: Railway (default) or Fly.io, region **Mumbai/Singapore**, one always-on instance (HTTP + worker). Health check `/v1/health`.
-- **DB → Supabase cloud**, region `ap-south-1`. Migrations run from CI or locally against `DATABASE_DIRECT_URL`.
-- **CI (GitHub Actions)**: on PR, `pnpm lint && pnpm typecheck && pnpm test` (Postgres service container for integration tests). On main, deploy web (Cloudflare) and api (Railway auto-deploy).
+
+| Piece | Where | How |
+|---|---|---|
+| Frontend | **Cloudflare Pages** (static) | Build `apps/web` → upload `apps/web/out` |
+| Backend (API + worker) | **Fly.io**, app `qless-api`, region `bom` | Docker image from `apps/api/Dockerfile` |
+| DB / Auth / Realtime | **Supabase** cloud, `ap-south-1` (Mumbai) | Migrations from CI or locally |
+
+Fly's `bom` region and Supabase's `ap-south-1` are both in Mumbai, so API ↔ DB latency stays at a few milliseconds.
+
+#### 15.3.1 Frontend → Cloudflare Pages
+- **Pages project** `qless-web`, connected to the GitHub repo (Git integration) or deployed from CI with Wrangler:
+  - Framework preset: *None* (static export, not the Next.js-on-Workers preset)
+  - Root directory: `/` (monorepo root)
+  - Build command: `pnpm install --frozen-lockfile && pnpm --filter web build`
+  - Build output directory: `apps/web/out`
+  - Environment variables: `NODE_VERSION=22`, `PNPM_VERSION=9`, plus every `NEXT_PUBLIC_*` in §15.1, separately for **Production** and **Preview**
+- CI alternative: `pnpm --filter web build && npx wrangler pages deploy apps/web/out --project-name qless-web --branch $BRANCH`.
+- `out/` contains `_redirects`, `_headers`, `404.html`, `sw.js` and `manifest.webmanifest` copied from `public/`.
+- Every PR gets a preview URL `https://<hash>.qless-web.pages.dev`, which is allowed by the API through `WEB_ORIGIN_PATTERN`. Previews point at the **same staging API** (`NEXT_PUBLIC_API_URL` in Preview env).
+- Custom domain (optional): `qless.example.com` → Pages. Add it to `WEB_ORIGIN`.
+- **Build-time guard:** `next build` fails if any page uses a dynamic segment or server-only API. CI also runs `test -f apps/web/out/ticket/index.html && test -f apps/web/out/_redirects`.
+
+#### 15.3.2 Backend → Fly.io
+`apps/api/Dockerfile` is multi-stage and built **from the monorepo root** so it can reach `packages/shared`:
+```dockerfile
+FROM node:22-slim AS build
+RUN corepack enable
+WORKDIR /repo
+COPY pnpm-lock.yaml pnpm-workspace.yaml package.json turbo.json ./
+COPY packages/shared/package.json packages/shared/
+COPY apps/api/package.json apps/api/
+RUN pnpm install --frozen-lockfile --filter api...
+COPY packages/shared packages/shared
+COPY apps/api apps/api
+RUN pnpm --filter api... build && pnpm deploy --filter api --prod /out
+
+FROM node:22-slim
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --from=build /out .
+EXPOSE 8787
+CMD ["node", "dist/index.js"]
+```
+
+`apps/api/fly.toml`:
+```toml
+app = "qless-api"
+primary_region = "bom"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "8787"
+  RUN_WORKER = "true"
+  NODE_ENV = "production"
+  LOG_LEVEL = "info"
+
+[deploy]
+  release_command = "node dist/migrate.js"   # drizzle migrate + rls.sql against DATABASE_DIRECT_URL
+
+[http_service]
+  internal_port = 8787
+  force_https = true
+  auto_stop_machines = "off"      # the worker (timers, crons, notifications) must never sleep
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "15s"
+    interval = "15s"
+    timeout = "5s"
+    method = "GET"
+    path = "/v1/health"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"
+```
+
+First-time setup:
+```bash
+fly apps create qless-api
+fly secrets set -a qless-api \
+  DATABASE_URL=… DATABASE_DIRECT_URL=… SUPABASE_URL=… SUPABASE_SECRET_KEY=… SUPABASE_JWKS_URL=… \
+  VAPID_PUBLIC_KEY=… VAPID_PRIVATE_KEY=… VAPID_SUBJECT=mailto:… \
+  WEB_ORIGIN=… WEB_ORIGIN_PATTERN=… APP_URL=… DEV_ROUTES_ENABLED=true
+# deploy from the repo root so the Docker build context includes packages/shared
+fly deploy . --config apps/api/fly.toml --dockerfile apps/api/Dockerfile --remote-only
+fly scale count 1 -a qless-api     # Phase 1: exactly one machine (in-memory rate limiter; one worker)
+```
+- **Phase 1: one machine** runs both HTTP and the worker. pg-boss is safe with several instances, but the in-memory rate limiter and caches assume one. To scale later, split with Fly `[processes]` (`app = "node dist/index.js"` with `RUN_WORKER=false`, `worker = "node dist/worker.js"`) and move rate limiting into Postgres.
+- Default URL is `https://qless-api.fly.dev`. Optional custom domain `api.qless.example.com` via `fly certs add`.
+- Graceful shutdown on SIGTERM (Fly sends it on deploy): stop HTTP, `boss.stop({ graceful: true })`, close the DB pool. `kill_timeout` defaults to 5 s; set `kill_timeout = 30` if jobs run longer.
+- Logs: `fly logs -a qless-api`.
+
+#### 15.3.3 Database → Supabase
+- Region `ap-south-1`. Migrations run as Fly's `release_command` on each deploy, or manually with `pnpm db:migrate` against `DATABASE_DIRECT_URL`.
+- Auth → Phone provider enabled. Test phone numbers are configured for the demo (§15.2).
+- Realtime: Broadcast enabled (it is by default). Allow the Pages origin(s) in Auth → URL configuration.
+
+#### 15.3.4 CI/CD (GitHub Actions)
+| Workflow | Trigger | Steps |
+|---|---|---|
+| `ci.yml` | PR | `pnpm i` → `lint` → `typecheck` → `test` (Postgres service container) → `web build` (catches static-export violations) |
+| `deploy-api.yml` | push to `main` touching `apps/api/**` or `packages/shared/**` | `superfly/flyctl-actions/setup-flyctl` → `flyctl deploy . --config apps/api/fly.toml --dockerfile apps/api/Dockerfile --remote-only` with secret `FLY_API_TOKEN` |
+| `deploy-web.yml` | push to `main` touching `apps/web/**` or `packages/shared/**` (skip if using Pages Git integration) | build → `wrangler pages deploy apps/web/out --project-name qless-web` with `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` |
+
+**Deploy order** when the contract changes: deploy the API first (it stays backward compatible for one release), then the web app.
 
 ---
 
