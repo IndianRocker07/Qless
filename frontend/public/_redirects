@@ -1,0 +1,7 @@
+# Cloudflare Pages redirects — first match wins. Placeholders are one path segment.
+/b/:slug/:serviceId   /service/?s=:slug&id=:serviceId   302
+/b/:slug              /branch/?s=:slug                 302
+/t/:ticketId          /ticket/?id=:ticketId            302
+/d/:slug              /display/?s=:slug                302
+/m                    /minion/                         302
+/a                    /admin/                          302

@@ -1,0 +1,15 @@
+{
+  "name": "Qless — live queues",
+  "short_name": "Qless",
+  "description": "Join the queue from anywhere and get called when it’s your turn.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f2eee3",
+  "theme_color": "#ffe500",
+  "icons": [
+    { "src": "/icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/icons/icon-maskable.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ]
+}
