@@ -1,0 +1,118 @@
+@import "tailwindcss";
+
+@theme {
+  --color-cream: #fff8ef;
+  --color-paper: #fffdf9;
+  --color-ink: #241f1a;
+  --color-muted: #7d7166;
+  --color-line: #eee2d4;
+  --color-coral: #e4573d;
+  --color-coral-deep: #c9432c;
+  --color-coral-soft: #fce6df;
+  --color-teal: #1f7a6e;
+  --color-teal-soft: #dff1ec;
+  --color-amber: #c9801c;
+  --color-amber-soft: #fdf0d8;
+  --color-blue: #2f6fb2;
+  --color-blue-soft: #e3eefb;
+  --color-green: #2f9e68;
+  --color-green-soft: #dff3e8;
+  --color-orange: #cf6b1f;
+  --color-orange-soft: #fde9d8;
+  --color-grey: #8a8178;
+  --color-grey-soft: #f0ece7;
+
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-fraunces), Georgia, "Times New Roman", serif;
+
+  --shadow-soft: 0 1px 2px rgba(36, 31, 26, 0.04), 0 10px 30px -18px rgba(36, 31, 26, 0.25);
+  --shadow-lift: 0 2px 4px rgba(36, 31, 26, 0.04), 0 18px 40px -20px rgba(36, 31, 26, 0.35);
+}
+
+@layer base {
+  html {
+    background: var(--color-cream);
+    color: var(--color-ink);
+    scroll-behavior: smooth;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background: var(--color-coral-soft);
+    color: var(--color-ink);
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+@layer utilities {
+  .font-display {
+    font-family: var(--font-display);
+  }
+
+  .grain {
+    background-image: radial-gradient(rgba(36, 31, 26, 0.055) 0.7px, transparent 0.7px);
+    background-size: 9px 9px;
+  }
+
+  .animate-pulse-ring {
+    animation: pulse-ring 1.8s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  }
+
+  @keyframes pulse-ring {
+    0%,
+    100% {
+      box-shadow: 0 0 0 0 rgba(228, 87, 61, 0.45);
+    }
+    50% {
+      box-shadow: 0 0 0 14px rgba(228, 87, 61, 0);
+    }
+  }
+
+  .animate-rise {
+    animation: rise 0.35s ease-out both;
+  }
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(8px) scale(0.995);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  .animate-warm-pulse {
+    animation: warm-pulse 2s ease-in-out infinite;
+  }
+
+  @keyframes warm-pulse {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.72;
+    }
+  }
+
+  .scrollbar-none {
+    scrollbar-width: none;
+  }
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
+  }
+}
