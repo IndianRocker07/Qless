@@ -53,7 +53,7 @@ Next.js only reads env files from its own folder, but the user keeps one `.env` 
 | `NEXT_PUBLIC_API_URL` | `http://localhost:8787` locally (paths already include `/v1`) |
 | `NEXT_PUBLIC_APP_URL` | `http://localhost:3000` locally; used for share/QR links |
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Auth + Realtime only. Already set in the root `.env` (Supabase project `qless`, ref `htaiqdidqauiwpakexdz`, region ap-south-1) |
-| `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Web push. Empty for now; push opt-in should degrade gracefully when it is missing |
+| `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Web push. Set in the root `.env` for local dev (same value as `VAPID_PUBLIC_KEY`); production must generate its own pair. Push opt-in still degrades gracefully when it is empty |
 | `NEXT_PUBLIC_API_MOCKING` | `true` → MSW serves fixtures, no backend needed |
 | `NEXT_PUBLIC_DEV_TOOLS` | `true` shows `/dev/inbox` and "simulate" buttons |
 
@@ -194,7 +194,7 @@ Health check: `GET http://localhost:8787/v1/health` → `{ ok: true, … }`.
 
 ## 7. Open items and things to ask the user
 
-- `NEXT_PUBLIC_VAPID_PUBLIC_KEY` is empty in the root `.env` (push opt-in must degrade gracefully).
+- VAPID keys are set in the root `.env` for local dev only (generated once; `NEXT_PUBLIC_VAPID_PUBLIC_KEY` = `VAPID_PUBLIC_KEY`). Production must generate its own pair with `npx web-push generate-vapid-keys`. Push opt-in must still degrade gracefully when the keys are missing.
 - **Phone OTP login is not enabled yet** in the Supabase project (the user will add the phone provider and test numbers later). Until then `signInWithOtp` returns `phone_provider_disabled`: build the login screen anyway, and show that error clearly. The cloud database is already migrated and seeded (`csc-demo`).
 - The `_headers` CSP `connect-src` needs the real Fly API host once it is deployed (default `https://qless-api.fly.dev`).
 - Phase 2 (don't build): priority lanes, kiosk or staff-created tickets for people without smartphones, real SMS/voice/IVR, restaurant party size, Hindi. Keep strings in `messages/en.ts` so i18n is easy later.

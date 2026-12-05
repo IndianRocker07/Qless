@@ -124,7 +124,7 @@ export default function HomePage() {
                   </div>
                 </div>
                 <div className="flex items-center gap-2 border-t-[3px] border-ink bg-paper px-4 py-3 text-[11px] font-bold text-ink/60">
-                  <MapPin className="size-3.5 shrink-0" /> Jayanagar, Bengaluru
+                  <MapPin className="size-3.5 shrink-0" /> BMS College of Engineering, Bengaluru
                   <QrCode className="ml-auto size-4" />
                 </div>
               </div>

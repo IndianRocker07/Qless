@@ -281,7 +281,7 @@ function ServiceScreen() {
             <span className="token-type text-3xl font-black leading-none">{service.tokenPrefix}</span>
           </div>
           <div className="min-w-0 flex-1">
-            <h1 id="service-title" className="brutal-h1 text-[2.15rem] sm:text-4xl">
+            <h1 id="service-title" className="brutal-h1 text-[2.15rem] [overflow-wrap:anywhere] sm:text-4xl">
               {service.name}
             </h1>
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -377,7 +377,7 @@ function ServiceScreen() {
           <span className="min-w-0 flex-1">
             <span className="block text-xs font-black uppercase tracking-[0.08em]">{m.service.bookSlot}</span>
             <span className="mt-0.5 block text-[10px] font-semibold text-ink/50">
-              Pick a 30-minute window up to 7 days ahead
+              Pick a time window up to 7 days ahead
             </span>
           </span>
           <ArrowRight className="size-4 shrink-0" aria-hidden />
@@ -413,10 +413,16 @@ function ServiceScreen() {
               joinError.kind === 'location' ? (
                 <span>
                   {joinError.message}
-                  <span className="mt-2 block text-xs font-semibold text-ink/65">
-                    Tap the lock icon in your browser’s address bar → Site settings → Location → Allow. On iPhone:
-                    Settings → Safari → Location → Allow.
-                  </span>
+                  {joinError.code === 'GEOFENCE_OUTSIDE' ? (
+                    <span className="mt-2 block text-xs font-semibold text-ink/65">
+                      Head to {branch.name}{branch.address ? ` (${branch.address})` : ''} and try again once you’re there.
+                    </span>
+                  ) : (
+                    <span className="mt-2 block text-xs font-semibold text-ink/65">
+                      Tap the lock icon in your browser’s address bar → Site settings → Location → Allow. On iPhone:
+                      Settings → Safari → Location → Allow.
+                    </span>
+                  )}
                 </span>
               ) : (
                 joinError.message

@@ -4,7 +4,7 @@ import {
   checkInBounds, chooseLane, dayEnd, effectiveRatio, epochMs, etaMinutes, evaluateGeofence, formatDisplayName,
   generateWindows, haversineMeters, isWithinSchedule, keyAfterN, keyBehindBy, localDate, localParts, maskPhone,
   needsRenormalise, nextOpenAt, normalizeIndianPhone, phoneLast4, projectOrder, renormalisedKeys,
-  suggestAvgServiceMinutes, todayRanges, tokenLabel, weekdayOf, zonedToUtc, presetFor,
+  slotTimeStatus, suggestAvgServiceMinutes, todayRanges, tokenLabel, weekdayOf, zonedToUtc, presetFor,
   type WeeklySchedule, type PresenceConfig,
 } from '../src';
 
@@ -214,6 +214,42 @@ describe('slots', () => {
     );
     expect(b.opensAt.toISOString()).toBe('2025-01-06T03:50:00.000Z');
     expect(b.closesAt.toISOString()).toBe('2025-01-06T04:50:00.000Z');
+  });
+});
+
+describe('slotTimeStatus', () => {
+  const at = (iso: string) => new Date(iso);
+  // Window 14:30-15:00 IST = 09:00-09:30Z
+  const inProg = { startsAt: at('2026-12-05T09:00:00Z'), endsAt: at('2026-12-05T09:30:00Z') };
+  const next = { startsAt: at('2026-12-05T09:30:00Z'), endsAt: at('2026-12-05T10:00:00Z') };
+  const ended = { startsAt: at('2026-12-05T08:30:00Z'), endsAt: at('2026-12-05T09:00:00Z') };
+  const now = at('2026-12-05T09:08:00Z'); // 14:38 IST
+  it('cutoff 0: in-progress and next are open, ended is past', () => {
+    expect(slotTimeStatus(inProg, now, 0)).toBe('open');
+    expect(slotTimeStatus(next, now, 0)).toBe('open');
+    expect(slotTimeStatus(ended, now, 0)).toBe('past');
+  });
+  it('ended exactly at now is past; in-progress closes at end', () => {
+    expect(slotTimeStatus(inProg, at('2026-12-05T09:29:59Z'), 0)).toBe('open');
+    expect(slotTimeStatus(inProg, at('2026-12-05T09:30:00Z'), 0)).toBe('past');
+  });
+  it('cutoff 30: next slot (22 min away) and in-progress are closed, not past', () => {
+    expect(slotTimeStatus(next, now, 30)).toBe('closed');
+    expect(slotTimeStatus(inProg, now, 30)).toBe('closed');
+    expect(slotTimeStatus(ended, now, 30)).toBe('past');
+    expect(slotTimeStatus({ startsAt: at('2026-12-05T10:00:00Z'), endsAt: at('2026-12-05T10:30:00Z') }, now, 30)).toBe('open');
+  });
+  it('cutoff boundary: closes exactly at start - cutoff', () => {
+    expect(slotTimeStatus(next, at('2026-12-05T08:59:59Z'), 30)).toBe('open');
+    expect(slotTimeStatus(next, at('2026-12-05T09:00:00Z'), 30)).toBe('closed');
+  });
+  it('IST around midnight', () => {
+    const w = { startsAt: zonedToUtc('2026-12-05', '23:30', TZ), endsAt: zonedToUtc('2026-12-06', '00:00', TZ) };
+    expect(slotTimeStatus(w, zonedToUtc('2026-12-05', '23:45', TZ), 0)).toBe('open');
+    expect(slotTimeStatus(w, zonedToUtc('2026-12-06', '00:00', TZ), 0)).toBe('past');
+    expect(slotTimeStatus(w, zonedToUtc('2026-12-05', '23:10', TZ), 30)).toBe('closed');
+    const w2 = { startsAt: zonedToUtc('2026-12-06', '00:00', TZ), endsAt: zonedToUtc('2026-12-06', '00:30', TZ) };
+    expect(slotTimeStatus(w2, zonedToUtc('2026-12-05', '23:59', TZ), 0)).toBe('open');
   });
 });
 

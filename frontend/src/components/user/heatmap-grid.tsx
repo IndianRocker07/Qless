@@ -8,9 +8,9 @@ const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
 /** Selected date (YYYY-MM-DD) -> row index where Monday is 0. */
 function mondayIndex(date: string | undefined) {
   if (!date) return null;
-  const parsed = new Date(`${date}T12:00:00`);
+  const parsed = new Date(`${date}T12:00:00Z`);
   if (Number.isNaN(parsed.getTime())) return null;
-  return (parsed.getDay() + 6) % 7;
+  return (parsed.getUTCDay() + 6) % 7;
 }
 
 function intensityClass(value: number | null | undefined, max: number) {
@@ -43,7 +43,6 @@ export function HeatmapGrid({
         aria-label={`${m.service.heatmap}. ${m.service.heatmapHint}`}
         className="grid grid-cols-[1.8rem_repeat(24,minmax(0,1fr))] gap-[2px] border-[3px] border-ink bg-ink/15 p-[2px]"
       >
-        <div aria-hidden />
         {DAYS.map((day, d) => (
           <Fragment key={day}>
             <div
@@ -67,12 +66,17 @@ export function HeatmapGrid({
           </Fragment>
         ))}
       </div>
-      <div aria-hidden className="mt-1 flex justify-between pl-[2.2rem] text-[9px] font-black uppercase tracking-wide text-ink/45">
-        <span>12a</span>
-        <span>6a</span>
-        <span>12p</span>
-        <span>6p</span>
-        <span>11p</span>
+      <div aria-hidden className="relative mt-1 ml-[calc(1.8rem+5px)] mr-[5px] h-3 text-[9px] font-black uppercase tracking-wide text-ink/45">
+        {[
+          ['12a', 0],
+          ['6a', 6],
+          ['12p', 12],
+          ['6p', 18],
+        ].map(([label, hour]) => (
+          <span key={label} className="absolute top-0" style={{ left: `${(Number(hour) / 24) * 100}%` }}>
+            {label}
+          </span>
+        ))}
       </div>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-[9px] font-black uppercase tracking-[0.1em] text-ink/55">

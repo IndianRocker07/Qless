@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { normalizeIndianPhone, type Me } from '@qless/shared';
 import { api } from './api';
@@ -22,6 +22,20 @@ type AuthContextValue = {
 const AuthContext = createContext<AuthContextValue | null>(null);
 const DEMO_KEY = 'qless.demoUser';
 
+/** Turns Supabase auth errors into copy a citizen can act on. */
+function authErrorMessage(err: { message: string; code?: string; status?: number }): string {
+  const text = `${err.code ?? ''} ${err.message}`.toLowerCase();
+  if (text.includes('otp_expired') || text.includes('expired or is invalid') || text.includes('invalid')) {
+    return 'That code is wrong or has expired. Check the SMS or request a new code.';
+  }
+  if (text.includes('rate') || err.status === 429) return 'Too many attempts. Wait a minute and try again.';
+  if (text.includes('phone_provider_disabled') || text.includes('provider is not enabled')) {
+    return 'Phone sign-in isn’t switched on for this app yet.';
+  }
+  if (text.includes('sms_send_failed') || text.includes('sms')) return 'We couldn’t send the SMS. Try again in a moment.';
+  return err.message;
+}
+
 function makeDemoUser(phone = '+919000000010', name = 'Ravi Kumar'): Me {
   return {
     id: '00000000-0000-4000-8000-000000000010',
@@ -36,17 +50,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<Me | null>(null);
   const [loading, setLoading] = useState(true);
 
+  const inflight = useRef<Promise<Me | null> | null>(null);
+
   const refreshMe = useCallback(async () => {
-    try {
-      const me = await api.getMe();
-      setUser(me);
-    } catch {
-      setUser(null);
+    // Several auth events fire back-to-back on load; share one /v1/me request.
+    if (!inflight.current) {
+      inflight.current = api
+        .getMe()
+        .catch(() => null)
+        .finally(() => {
+          inflight.current = null;
+        });
     }
+    const me = await inflight.current;
+    setUser(me);
   }, []);
 
   useEffect(() => {
     let alive = true;
+    let unsubscribe: (() => void) | null = null;
     (async () => {
       if (isDemo) {
         try {
@@ -63,28 +85,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return;
       }
       const { data } = await supabase.auth.getSession();
-      if (data.session) {
-        try {
-          const me = await api.getMe();
-          if (alive) setUser(me);
-        } catch {
-          /* token may be stale */
-        }
-      }
+      if (data.session && alive) await refreshMe();
       if (alive) setLoading(false);
-      const { data: sub } = supabase.auth.onAuthStateChange(async (event) => {
+      const { data: sub } = supabase.auth.onAuthStateChange((event) => {
         if (event === 'SIGNED_OUT') {
           setUser(null);
           queryClient.clear();
         }
-        if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
-          await refreshMe();
-        }
+        // Token refreshes keep the same user; only a fresh sign-in needs /me.
+        if (event === 'SIGNED_IN') void refreshMe();
       });
-      return () => sub.subscription.unsubscribe();
+      if (alive) unsubscribe = () => sub.subscription.unsubscribe();
+      else sub.subscription.unsubscribe();
     })();
     return () => {
       alive = false;
+      unsubscribe?.();
     };
   }, [queryClient, refreshMe]);
 
@@ -100,7 +116,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!phone) throw new Error('Enter a valid 10-digit Indian mobile number.');
     if (isDemo || !supabase) throw new Error('OTP needs Supabase configured. Use the demo sign-in below.');
     const { error } = await supabase.auth.signInWithOtp({ phone });
-    if (error) throw new Error(error.message);
+    if (error) throw new Error(authErrorMessage(error));
   }, []);
 
   const verifyOtp = useCallback(
@@ -112,7 +128,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return { needsName: !me.name };
       }
       const { error } = await supabase.auth.verifyOtp({ phone, token, type: 'sms' });
-      if (error) throw new Error(error.message);
+      if (error) throw new Error(authErrorMessage(error));
       const me = await api.getMe();
       setUser(me);
       return { needsName: !me.name };

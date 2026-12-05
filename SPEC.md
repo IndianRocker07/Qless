@@ -853,7 +853,7 @@ ServiceSummary = {
   presence: { onJoin, onBooking, onCheckIn, radiusMeters, onLocationUnavailable },  // so the client can pre-check
   showHeatmap: boolean
 }
-SlotWindowPublic = { id, startsAt, endsAt, capacity, remaining, status: 'open'|'full'|'blocked'|'past' }
+SlotWindowPublic = { id, startsAt, endsAt, capacity, remaining, status: 'open'|'full'|'blocked'|'past'|'closed' }
 Heatmap = { weeks: number, matrix: (number|null)[7][24] /* avg arrivals */, waitMatrix: (number|null)[7][24], today: (number|null)[24] }
 
 TicketView = {             // what a USER sees about their own ticket

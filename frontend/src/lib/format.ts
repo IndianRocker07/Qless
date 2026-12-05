@@ -74,8 +74,8 @@ export function todayIsoLocal(tz = DEFAULT_TZ) {
 }
 
 export function addDaysIso(date: string, days: number) {
-  const d = new Date(`${date}T12:00:00`);
-  d.setDate(d.getDate() + days);
+  const d = new Date(`${date}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
 }
 

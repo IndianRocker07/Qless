@@ -61,8 +61,8 @@ function latLng(): { lat: number; lng: number } {
   const lat = Number(process.env.SEED_LAT);
   const lng = Number(process.env.SEED_LNG);
   return {
-    lat: process.env.SEED_LAT && Number.isFinite(lat) ? lat : 12.9716,
-    lng: process.env.SEED_LNG && Number.isFinite(lng) ? lng : 77.5946,
+    lat: process.env.SEED_LAT && Number.isFinite(lat) ? lat : 12.9410,
+    lng: process.env.SEED_LNG && Number.isFinite(lng) ? lng : 77.5655,
   };
 }
 
@@ -116,7 +116,7 @@ export async function runSeed(opts: SeedOptions = {}): Promise<SeedResult> {
       slug: DEMO_SLUG,
       name: 'Citizen Service Centre — Demo',
       type: 'public_service',
-      address: 'Demo Road, Bengaluru',
+      address: 'BMS College of Engineering, Bull Temple Road, Basavanagudi, Bengaluru, Karnataka 560019',
       lat,
       lng,
       timezone: 'Asia/Kolkata',
@@ -147,7 +147,7 @@ export async function runSeed(opts: SeedOptions = {}): Promise<SeedResult> {
         name: 'Aadhaar – New Enrolment',
         tokenPrefix: 'A',
         sortOrder: 1,
-        config: cfg({ mode: 'slots', avgServiceMinutes: 15, slots: { windowMinutes: 30, capacityPerWindow: 6 } }),
+        config: cfg({ mode: 'slots', avgServiceMinutes: 15, slots: { windowMinutes: 30, capacityPerWindow: 6, bookingCutoffMinutes: 0 } }),
       },
       {
         branchId,
@@ -158,7 +158,7 @@ export async function runSeed(opts: SeedOptions = {}): Promise<SeedResult> {
           mode: 'hybrid',
           avgServiceMinutes: 8,
           queue: { bookedToWalkInRatio: [2, 1] },
-          slots: { windowMinutes: 60, capacityPerWindow: 12 },
+          slots: { windowMinutes: 60, capacityPerWindow: 12, bookingCutoffMinutes: 0 },
           noShow: { policy: 'grace', graceMinutes: 10 },
         }),
       },

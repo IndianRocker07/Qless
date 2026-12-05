@@ -38,7 +38,9 @@ export function useMinionActions(counterId: string) {
   );
 
   const setConsole = useCallback(
-    (next: MinionConsole) => {
+    async (next: MinionConsole) => {
+      // An older in-flight refetch (poll / realtime) must not overwrite the fresher action result.
+      await queryClient.cancelQueries({ queryKey: queryKeys.console(counterId) });
       queryClient.setQueryData(queryKeys.console(counterId), next);
     },
     [queryClient, counterId],
@@ -77,7 +79,7 @@ export function useMinionActions(counterId: string) {
             ...(serviceId ? { serviceId } : {}),
           },
         });
-        setConsole(result.console);
+        await setConsole(result.console);
         if (result.outcome === 'called' && result.called) {
           vibrate(40);
           toast({ title: `Called ${result.called.tokenLabel}`, description: result.called.name, tone: 'success' });
@@ -95,7 +97,7 @@ export function useMinionActions(counterId: string) {
         const current = getConsole()?.current;
         if (!current) return;
         const result = await api.completeTicket({ params: { id: current.id } });
-        setConsole(result.console);
+        await setConsole(result.console);
         toast({ title: `Completed ${current.tokenLabel}`, description: current.name, tone: 'success' });
       }),
     [getConsole, run, setConsole, toast],
@@ -107,7 +109,7 @@ export function useMinionActions(counterId: string) {
         const current = getConsole()?.current;
         if (!current) return;
         const result = await api.skipTicket({ params: { id: current.id } });
-        setConsole(result.console);
+        await setConsole(result.console);
         toast({ title: `Skipped ${current.tokenLabel}`, description: 'No-show policy applied.' });
       }),
     [getConsole, run, setConsole, toast],
@@ -119,7 +121,7 @@ export function useMinionActions(counterId: string) {
         const current = getConsole()?.current;
         if (!current) return;
         const result = await api.recallTicket({ params: { id: current.id } });
-        setConsole(result.console);
+        await setConsole(result.console);
         toast({ title: `Recalled ${current.tokenLabel}`, description: 'The customer has been notified again.' });
       }),
     [getConsole, run, setConsole, toast],
@@ -133,7 +135,7 @@ export function useMinionActions(counterId: string) {
         if (!current) return;
         const targetName = consoleData?.services.find((s) => s.id === toServiceId)?.name ?? 'another service';
         const result = await api.transferTicket({ params: { id: current.id }, body: { toServiceId } });
-        setConsole(result.console);
+        await setConsole(result.console);
         toast({ title: `Transferred ${current.tokenLabel}`, description: targetName, tone: 'success' });
       }),
     [getConsole, run, setConsole, toast],
@@ -147,7 +149,7 @@ export function useMinionActions(counterId: string) {
           params: { counterId, ticketId },
           body: { expectedCurrentTicketId: current?.current?.id ?? null },
         });
-        setConsole(result.console);
+        await setConsole(result.console);
         if (result.outcome === 'called' && result.called) {
           vibrate(40);
           toast({ title: `Called ${result.called.tokenLabel}`, description: result.called.name, tone: 'success' });
@@ -162,7 +164,7 @@ export function useMinionActions(counterId: string) {
     () =>
       run('pause', async () => {
         const next = await api.pauseCounter({ params: { counterId } });
-        setConsole(next);
+        await setConsole(next);
         toast({ title: 'Counter paused', description: 'Calls are on hold until you resume.' });
       }),
     [counterId, run, setConsole, toast],
@@ -172,7 +174,7 @@ export function useMinionActions(counterId: string) {
     () =>
       run('resume', async () => {
         const next = await api.resumeCounter({ params: { counterId } });
-        setConsole(next);
+        await setConsole(next);
         toast({ title: 'Counter resumed', description: 'You can call the queue again.', tone: 'success' });
       }),
     [counterId, run, setConsole, toast],
@@ -182,7 +184,7 @@ export function useMinionActions(counterId: string) {
     () =>
       run('open', async () => {
         const next = await api.openCounter({ params: { counterId }, body: { force: false } });
-        setConsole(next);
+        await setConsole(next);
         await queryClient.invalidateQueries({ queryKey: queryKeys.console(counterId) });
         await queryClient.invalidateQueries({ queryKey: queryKeys.staffMe });
         toast({ title: 'Counter open', description: 'You are ready to call the next person.', tone: 'success' });

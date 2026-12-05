@@ -39,11 +39,12 @@ describe('public endpoints', () => {
     const open = await addWindow(service.id, { startOffsetMin: 120, capacity: 5 });
     const full = await addWindow(service.id, { startOffsetMin: 150, capacity: 1 });
     const blocked = await addWindow(service.id, { startOffsetMin: 180, status: 'blocked' });
-    const past = await addWindow(service.id, { startOffsetMin: 10 });
+    const past = await addWindow(service.id, { startOffsetMin: -60 });
+    const soon = await addWindow(service.id, { startOffsetMin: 10 });
     const u = await makeUser();
     await api('POST', '/v1/tickets', u, { type: 'booking', serviceId: service.id, slotWindowId: full.id });
     const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' });
-    const dates = new Set([open, full, blocked, past].map((w) => fmt.format(w.startsAt)));
+    const dates = new Set([open, full, blocked, past, soon].map((w) => fmt.format(w.startsAt)));
     const all: any[] = [];
     for (const d of dates) {
       const r = await api('GET', `/v1/public/services/${service.id}/slots?date=${d}`, null);
@@ -56,6 +57,7 @@ describe('public endpoints', () => {
     expect(by(full.id)).toMatchObject({ status: 'full', remaining: 0 });
     expect(by(blocked.id).status).toBe('blocked');
     expect(by(past.id).status).toBe('past');
+    expect(by(soon.id).status).toBe('closed'); // inside 30-min lead time: closed, not past
     expect((await api('GET', `/v1/public/services/${service.id}/slots?date=bad`, null)).status).toBe(400);
     expect((await api('GET', `/v1/public/services/${crypto.randomUUID()}/slots?date=2026-01-01`, null)).status).toBe(404);
   });

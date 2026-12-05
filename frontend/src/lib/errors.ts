@@ -38,7 +38,7 @@ export function errorMessage(err: unknown): string {
     const base = copy[err.code] ?? err.message;
     const d = err.details ?? {};
     if (err.code === 'GEOFENCE_OUTSIDE' && typeof d.radiusM === 'number') {
-      const dist = typeof d.distanceM === 'number' ? ` You're about ${(d.distanceM / 1000).toFixed(1)} km away.` : '';
+      const dist = typeof d.distanceM === 'number' ? ` You're about ${d.distanceM < 1000 ? `${Math.round(d.distanceM)} m` : `${(d.distanceM / 1000).toFixed(1)} km`} away.` : '';
       return `You need to be within ${d.radiusM} m of the branch.${dist}`;
     }
     if (err.code === 'OUTSIDE_HOURS' && typeof d.nextOpenAt === 'string') {

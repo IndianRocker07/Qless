@@ -12,6 +12,7 @@ import {
   keyBehindBy,
   localDate,
   nextOpenAt,
+  slotTimeStatus,
   type CreateTicketBody,
   type Lane,
   type LocationInput,
@@ -114,10 +115,9 @@ export async function createTicket(input: CreateTicketInput): Promise<TicketRow>
       }
     } else {
       const [w] = await tx.select().from(slotWindows).where(and(eq(slotWindows.id, body.slotWindowId), eq(slotWindows.serviceId, service.id)));
-      const cutoffMs = cfg.slots.bookingCutoffMinutes * 60_000;
       const today = localDate(at, tz);
       const horizonEnd = addDays(today, cfg.slots.bookingHorizonDays);
-      if (!w || w.status !== 'open' || w.startsAt.getTime() - cutoffMs <= at.getTime() || localDate(w.startsAt, tz) > horizonEnd) {
+      if (!w || w.status !== 'open' || slotTimeStatus(w, at, cfg.slots.bookingCutoffMinutes) !== 'open' || localDate(w.startsAt, tz) > horizonEnd) {
         throw new AppError('SLOT_NOT_BOOKABLE');
       }
       window = w;
@@ -337,7 +337,10 @@ export async function cancelTicket(userId: string, ticketId: string, expectedVer
     await checkVersion(tx, ticket, expectedVersion);
     await applyDomain(() => assertTransition(ticket.status, 'cancel'));
     const at = now();
-    if (ticket.status === 'booked' && ticket.slotWindowId) {
+    // A slot ticket gives its seat back if it leaves before being served:
+    // still booked, or checked in (waiting) but never called.
+    const seatUnused = ticket.status === 'booked' || (ticket.status === 'waiting' && !ticket.calledAt);
+    if (ticket.slotWindowId && seatUnused) {
       await tx
         .update(slotWindows)
         .set({ bookedCount: sql`greatest(${slotWindows.bookedCount} - 1, 0)` })

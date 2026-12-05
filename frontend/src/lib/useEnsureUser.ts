@@ -16,7 +16,7 @@ export function useEnsureUser() {
   const router = useRouter();
 
   return useCallback(async (): Promise<Me | null> => {
-    if (user) return user;
+    if (user?.name) return user;
     if (demo) return demoSignIn();
     const next = window.location.pathname + window.location.search;
     router.push(routes.login(next));

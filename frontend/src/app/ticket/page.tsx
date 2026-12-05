@@ -185,7 +185,16 @@ function TicketScreen({ id }: { id: string }) {
       }
     } else {
       setAlertOpen(false);
+      // A missed call under the "push back" policy puts the ticket straight back in line.
+      if (previous === 'called' && ticket.status === 'waiting') {
+        toast({
+          title: 'You were moved back in line',
+          description: 'We called you but didn’t see you. Your token stays the same.',
+          tone: 'default',
+        });
+      }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ticket]);
 
   function storeTicket(next: TicketView) {
@@ -630,6 +639,15 @@ function TicketScreen({ id }: { id: string }) {
               <p className="mt-2 text-center text-[10px] font-bold uppercase tracking-wide text-ink/45">
                 Rejoining isn’t available for this ticket.
               </p>
+            ) : null}
+            {canCancel ? (
+              <button
+                type="button"
+                onClick={() => setCancelOpen(true)}
+                className={buttonClasses({ variant: 'surface', className: 'mt-2 w-full text-red' })}
+              >
+                {m.ticket.leaveQueue}
+              </button>
             ) : null}
           </div>
         </section>

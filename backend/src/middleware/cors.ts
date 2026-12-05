@@ -15,8 +15,11 @@ export function corsMiddleware() {
       pattern = null;
     }
   }
+  // Any local port in dev (several web dev servers may run side by side).
+  const devLocal = env.NODE_ENV !== 'production' ? /^http:\/\/(localhost|127\.0\.0\.1):\d+$/ : null;
   return cors({
-    origin: (origin) => (exact.has(origin) || (pattern?.test(origin) ?? false) ? origin : null),
+    origin: (origin) =>
+      exact.has(origin) || (pattern?.test(origin) ?? false) || (devLocal?.test(origin) ?? false) ? origin : null,
     allowHeaders: ['Authorization', 'Content-Type', 'X-Branch-Id', 'X-Request-Id'],
     allowMethods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
     exposeHeaders: ['X-Request-Id'],

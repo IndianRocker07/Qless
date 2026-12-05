@@ -1,13 +1,23 @@
-/* Qless service worker — push notifications + click-through only.
+/* Qless service worker: web push + click-through only.
    Business data is never cached; the app refetches from the API. */
 
-self.addEventListener('install', (event) => {
+self.addEventListener('install', () => {
   self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(self.clients.claim());
 });
+
+/** Only same-origin paths may be opened from a push payload; anything else goes home. */
+function safePath(raw) {
+  try {
+    const url = new URL(raw || '/', self.location.origin);
+    return url.origin === self.location.origin ? url.pathname + url.search + url.hash : '/';
+  } catch {
+    return '/';
+  }
+}
 
 self.addEventListener('push', (event) => {
   let data = {};
@@ -24,7 +34,7 @@ self.addEventListener('push', (event) => {
     requireInteraction: Boolean(data.requireInteraction),
     icon: '/icons/icon.svg',
     badge: '/icons/icon.svg',
-    data: { url: data.url || '/' },
+    data: { url: safePath(data.url) },
     vibrate: data.requireInteraction ? [300, 100, 300, 100, 300] : [160, 80, 160],
   };
   event.waitUntil(self.registration.showNotification(title, options));
@@ -32,16 +42,17 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const target = (event.notification.data && event.notification.data.url) || '/';
+  const target = new URL(safePath(event.notification.data && event.notification.data.url), self.location.origin).href;
   event.waitUntil(
     (async () => {
       const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-      for (const client of all) {
-        if ('focus' in client) {
-          await client.focus();
-          if ('navigate' in client) await client.navigate(target);
-          return;
-        }
+      // Prefer a tab already showing the target, then any open tab from this origin.
+      const client =
+        all.find((c) => c.url === target) || all.find((c) => new URL(c.url).origin === self.location.origin);
+      if (client) {
+        await client.focus().catch(() => undefined);
+        if (client.url !== target && 'navigate' in client) await client.navigate(target);
+        return;
       }
       if (self.clients.openWindow) await self.clients.openWindow(target);
     })(),

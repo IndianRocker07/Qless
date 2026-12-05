@@ -211,6 +211,18 @@ describe('user tickets', () => {
       }
     });
 
+    it('cutoff 0: in-progress slot bookable, ended slot rejected', async () => {
+      const { service } = await world({ config: { slots: { bookingCutoffMinutes: 0 } } });
+      const running = await addWindow(service.id, { startOffsetMin: -10 });
+      const next = await addWindow(service.id, { startOffsetMin: 20 });
+      const ended = await addWindow(service.id, { startOffsetMin: -45 });
+      const u = await makeUser();
+      expect((await api('POST', '/v1/tickets', u, { type: 'booking', serviceId: service.id, slotWindowId: ended.id })).json.error.code).toBe('SLOT_NOT_BOOKABLE');
+      expect((await api('POST', '/v1/tickets', u, { type: 'booking', serviceId: service.id, slotWindowId: running.id })).status).toBe(201);
+      const u2 = await makeUser();
+      expect((await api('POST', '/v1/tickets', u2, { type: 'booking', serviceId: service.id, slotWindowId: next.id })).status).toBe(201);
+    });
+
     it('30 parallel bookings for capacity 20 -> exactly 20 succeed', async () => {
       const { service } = await world({ config: { slots: { capacityPerWindow: 20 } } });
       const w = await addWindow(service.id, { startOffsetMin: 180, capacity: 20 });
@@ -296,6 +308,18 @@ describe('user tickets', () => {
       const b = await booked(-90, 30, { slots: { onMissedWindow: 'expire' } });
       const r2 = await api('POST', `/v1/tickets/${b.t.id}/check-in`, b.u, { location: NEAR });
       expect(r2.json.error.code).toBe('CHECKIN_WINDOW_CLOSED');
+    });
+
+    it('leaving after check-in (never called) gives the slot seat back', async () => {
+      const { u, t } = await booked(10);
+      expect((await api('POST', `/v1/tickets/${t.id}/check-in`, u, { location: NEAR })).json.status).toBe('waiting');
+      const [row] = await db.select().from(tickets).where(eq(tickets.id, t.id));
+      const windowId = row!.slotWindowId!;
+      const [before] = await db.select().from(slotWindows).where(eq(slotWindows.id, windowId));
+      expect(before!.bookedCount).toBe(1);
+      expect((await api('POST', `/v1/tickets/${t.id}/cancel`, u, {})).json.status).toBe('cancelled');
+      const [after] = await db.select().from(slotWindows).where(eq(slotWindows.id, windowId));
+      expect(after!.bookedCount).toBe(0);
     });
 
     it('check-in on a waiting ticket is INVALID_STATE_TRANSITION', async () => {

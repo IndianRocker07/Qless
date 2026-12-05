@@ -4,13 +4,26 @@ The citizen and staff front-ends for Qless. Next.js App Router, **static export*
 no server runtime: every page is a client component and all state comes from the
 typed API client in `@qless/shared/client`.
 
-## Run it
+## Run it (real mode, the default)
+
+Real mode is on whenever the root `.env` has `NEXT_PUBLIC_SUPABASE_URL` and
+`NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Sign-in is Supabase phone OTP and data
+comes from the backend on `http://localhost:8787`.
 
 ```bash
 # from the repo root
 pnpm install
-pnpm --filter web dev        # http://localhost:3000
+
+# terminal 1: API on http://localhost:8787 (tsx watch)
+pnpm --filter backend dev
+
+# terminal 2: web on http://localhost:3000
+pnpm --filter web dev
 ```
+
+Both apps read the single root `.env`. `frontend/next.config.ts` reads it and
+inlines every `NEXT_PUBLIC_*` value into the build; the backend loads it with
+`--env-file-if-exists`. Restart the dev servers after editing `.env`.
 
 ```bash
 pnpm --filter web typecheck
@@ -18,18 +31,50 @@ pnpm --filter web build      # static output in frontend/out
 pnpm --filter web start      # serve the exported build
 ```
 
-## Demo mode
+### Test accounts
 
-Demo mode turns on automatically when `NEXT_PUBLIC_SUPABASE_URL` /
-`NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` are empty, or when
-`NEXT_PUBLIC_API_MOCKING=true`. It uses a stateful fixture-backed API
-(`src/lib/mock.ts`) so the whole product is clickable without a backend:
+Test phone numbers accept OTP **`123456`**.
+
+| Phone | Who | Notes |
+| --- | --- | --- |
+| `+919000000001` | Admin | Meena |
+| `+919000000002` | Minion | Suresh, counters 1–2 |
+| `+919000000003` | Minion | Kiran, counters 3–4 |
+| `+919000000010` | Citizen | |
+| `+919000000011` | Citizen | |
+
+### Web push
+
+`NEXT_PUBLIC_VAPID_PUBLIC_KEY` (web) and `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` /
+`VAPID_SUBJECT` (backend) are set in the root `.env` for local development. Production
+must generate its own pair (`npx web-push generate-vapid-keys`). The service worker
+is `public/sw.js`; it shows the backend's push payload and opens `/ticket/?id=…`
+on click. Without VAPID keys the alerts card explains that push is unavailable and
+the in-app chime still works.
+
+## Demo mode (opt-in)
+
+Set `NEXT_PUBLIC_API_MOCKING=true` in the root `.env` to force demo mode. It uses a
+stateful fixture-backed API (`src/lib/mock.ts`) and needs no backend or Supabase.
+Demo mode also turns on if the Supabase keys are missing.
 
 - Login accepts **any 6-digit OTP**, or use **Continue as Ravi**.
 - Staff console: **Enter demo console** signs in as Suresh, Counter 1.
 - Geolocation prompts are skipped; the mock accepts the ticket.
 - Realtime is replaced by polling.
 - The dev inbox is enabled so simulated notifications are visible.
+
+## Running a second dev server
+
+Next locks its build directory, so a second `next dev` in the same checkout needs
+its own one. `next.config.ts` reads `NEXT_DIST_DIR` (default `.next`):
+
+```bash
+NEXT_DIST_DIR=.next-alt pnpm --filter web exec next dev -p 3001
+```
+
+The backend only answers origins listed in `WEB_ORIGIN` (comma-separated, root
+`.env`), so add `http://localhost:3001` there and restart the backend.
 
 ### Demo routes
 

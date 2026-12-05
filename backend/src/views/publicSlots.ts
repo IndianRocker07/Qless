@@ -1,5 +1,5 @@
 import { and, asc, eq, gte, lt } from 'drizzle-orm';
-import { addDays, zonedToUtc, type PublicSlots } from '@qless/shared';
+import { addDays, slotTimeStatus, zonedToUtc, type PublicSlots } from '@qless/shared';
 import type { DbLike } from '../db/client';
 import { slotWindows } from '../db/schema';
 import { AppError } from '../lib/errors';
@@ -17,14 +17,15 @@ export async function buildPublicSlots(db: DbLike, serviceId: string, date: stri
     .from(slotWindows)
     .where(and(eq(slotWindows.serviceId, serviceId), gte(slotWindows.startsAt, from), lt(slotWindows.startsAt, to)))
     .orderBy(asc(slotWindows.startsAt));
-  const nowMs = now().getTime();
-  const cutoffMs = service.config.slots.bookingCutoffMinutes * 60_000;
+  const at = now();
+  const cutoff = service.config.slots.bookingCutoffMinutes;
   return {
     date,
     windows: rows.map((w) => {
       const remaining = Math.max(0, w.capacity - w.bookedCount);
+      const timeStatus = slotTimeStatus(w, at, cutoff);
       const status: PublicSlots['windows'][number]['status'] =
-        w.status === 'blocked' ? 'blocked' : nowMs > w.startsAt.getTime() - cutoffMs ? 'past' : remaining === 0 ? 'full' : 'open';
+        w.status === 'blocked' ? 'blocked' : timeStatus !== 'open' ? timeStatus : remaining === 0 ? 'full' : 'open';
       return { id: w.id, startsAt: w.startsAt.toISOString(), endsAt: w.endsAt.toISOString(), capacity: w.capacity, remaining, status };
     }),
   };

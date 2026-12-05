@@ -103,6 +103,31 @@ export function MinionConsoleView({ counterId }: { counterId: string }) {
 
   const pending = actions.pending !== null;
 
+  const closedPanel = (
+    <PageShell header={<AppHeader backHref={routes.minion} />}>
+      <div className="brutal-card overflow-hidden bg-yellow">
+        <div className="border-b-[3px] border-ink bg-ink px-4 py-2 text-[10px] font-black uppercase tracking-[0.28em] text-surface">
+          Counter closed
+        </div>
+        <div className="p-6">
+          <p className="brutal-h2 text-2xl">Open this counter to start</p>
+          <p className="mt-2 text-sm font-semibold leading-relaxed text-ink/70">
+            The queue is paused until a staff member opens the counter. Nothing else is needed — open it and call the first person.
+          </p>
+          <button
+            type="button"
+            className="brutal-btn-dark mt-5 min-h-16 w-full text-base"
+            disabled={pending || !online}
+            onClick={() => void actions.open()}
+          >
+            <Power className="size-5" aria-hidden />
+            Open this counter
+          </button>
+        </div>
+      </div>
+    </PageShell>
+  );
+
   if (loading) {
     return (
       <PageShell header={<AppHeader backHref={routes.minion} />}>
@@ -129,32 +154,7 @@ export function MinionConsoleView({ counterId }: { counterId: string }) {
 
   if (consoleQuery.isError) {
     const code = errorCode(consoleQuery.error);
-    if (code === 'COUNTER_NOT_OPEN') {
-      return (
-        <PageShell header={<AppHeader backHref={routes.minion} />}>
-          <div className="brutal-card overflow-hidden bg-yellow">
-            <div className="border-b-[3px] border-ink bg-ink px-4 py-2 text-[10px] font-black uppercase tracking-[0.28em] text-surface">
-              Counter closed
-            </div>
-            <div className="p-6">
-              <p className="brutal-h2 text-2xl">Open this counter to start</p>
-              <p className="mt-2 text-sm font-semibold leading-relaxed text-ink/70">
-                The queue is paused until a staff member opens the counter. Nothing else is needed — open it and call the first person.
-              </p>
-              <button
-                type="button"
-                className="brutal-btn-dark mt-5 min-h-16 w-full text-base"
-                disabled={pending || !online}
-                onClick={() => void actions.open()}
-              >
-                <Power className="size-5" aria-hidden />
-                Open this counter
-              </button>
-            </div>
-          </div>
-        </PageShell>
-      );
-    }
+    if (code === 'COUNTER_NOT_OPEN') return closedPanel;
     return (
       <PageShell header={<AppHeader backHref={routes.minion} />}>
         <ErrorState
@@ -175,6 +175,9 @@ export function MinionConsoleView({ counterId }: { counterId: string }) {
       </PageShell>
     );
   }
+
+  // The API returns a console for a closed counter (rather than COUNTER_NOT_OPEN); show the open panel.
+  if (data.counter.status === 'closed') return closedPanel;
 
   const current = data.current;
   const upNext = data.upNext;

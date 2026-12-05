@@ -66,6 +66,11 @@ function LoginScreen() {
   const target = next && next.startsWith('/') && !next.startsWith('//') ? next : routes.home;
   const activeIndex = STEPS.findIndex((item) => item.key === step);
 
+  // Signed in (e.g. closed the tab mid-signup) but never saved a name: go straight to that step.
+  useEffect(() => {
+    if (!demo && !loading && user && !user.name) setStep((current) => (current === 'phone' ? 'name' : current));
+  }, [demo, loading, user]);
+
   useEffect(() => {
     if (resendIn <= 0) return;
     const id = window.setInterval(() => setResendIn((seconds) => Math.max(0, seconds - 1)), 1000);

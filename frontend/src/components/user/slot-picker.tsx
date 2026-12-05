@@ -33,9 +33,13 @@ function dateChip(date: string) {
 
 function windowBadge(window: SlotWindowPublic) {
   if (window.status === 'past') return m.service.past;
+  if (window.status === 'closed') return m.service.closed;
   if (window.status === 'blocked') return 'Blocked';
   if (window.status === 'full' || window.remaining <= 0) return m.service.full;
-  return m.service.remaining.replace('{n}', String(window.remaining));
+  const left = m.service.remaining.replace('{n}', String(window.remaining));
+  const nowMs = Date.now();
+  const inProgress = new Date(window.startsAt).getTime() <= nowMs && nowMs < new Date(window.endsAt).getTime();
+  return inProgress ? `${m.service.now} · ${left}` : left;
 }
 
 export function SlotPicker({
@@ -142,7 +146,7 @@ export function SlotPicker({
         </div>
       </div>
 
-      {showHeatmap ? (
+      {showHeatmap && !heatmapQuery.isError ? (
         <div>
           <div className="mb-2 flex items-end justify-between gap-2">
             <div>
@@ -199,8 +203,8 @@ export function SlotPicker({
         ) : (
           <div className="space-y-2">
             {windows.map((window) => {
-              const disabled =
-                window.status !== 'open' || window.remaining <= 0 || new Date(window.startsAt).getTime() < Date.now();
+              // The server decides bookability (status); an in-progress window can still be open.
+              const disabled = window.status !== 'open' || window.remaining <= 0;
               const selected = window.id === selectedWindowId;
               return (
                 <button
@@ -304,7 +308,7 @@ export function SlotPicker({
           </p>
         ) : selectedWindow ? (
           <p className="mt-2 text-center text-[10px] font-bold uppercase tracking-wide text-ink/45">
-            {formatRange(selectedWindow.startsAt, selectedWindow.endsAt)} · arrives 10 min early
+            {formatRange(selectedWindow.startsAt, selectedWindow.endsAt)} · check in when your window opens
           </p>
         ) : null}
       </div>

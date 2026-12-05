@@ -102,7 +102,7 @@ CI deploys on push to `main` when `backend/**` or `shared/**` change (`.github/w
 - [ ] `SUPABASE_SECRET_KEY`: Project Settings → API Keys (secret key, server-only)
 - [ ] `SUPABASE_JWT_SECRET`: only if the project still uses legacy HS256 JWTs
 - [ ] `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (web): Project Settings → API Keys
-- [ ] `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`: `npx web-push generate-vapid-keys`. Copy the public key to `NEXT_PUBLIC_VAPID_PUBLIC_KEY` (web).
+- [x] `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`: set in the root `.env` for local dev (copied to `NEXT_PUBLIC_VAPID_PUBLIC_KEY` for web). Production must generate its own pair with `npx web-push generate-vapid-keys` and set the same public key on the web build.
 - [ ] `VAPID_SUBJECT`: `mailto:` address of the team
 - [ ] `FLY_API_TOKEN` (GitHub secret): `fly tokens create deploy -a qless-api`
 - [ ] Phone auth enabled and test numbers configured in the cloud Supabase dashboard (SPEC §15.3.3)

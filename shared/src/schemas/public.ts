@@ -51,7 +51,7 @@ export const SlotWindowPublic = z.object({
   endsAt: IsoDateTime,
   capacity: z.number().int(),
   remaining: z.number().int(),
-  status: z.enum(['open', 'full', 'blocked', 'past']),
+  status: z.enum(['open', 'full', 'blocked', 'past', 'closed']),
 });
 export type SlotWindowPublic = z.infer<typeof SlotWindowPublic>;
 
