@@ -1,0 +1,14 @@
+# Keep the build context small and free of host-built artifacts.
+# Nested patterns (**/) matter: host node_modules on Windows would otherwise be copied
+# into the image and collide with pnpm's Linux install.
+**/node_modules
+**/dist
+**/.next
+**/out
+**/.turbo
+**/coverage
+**/.pg-test
+**/*.log
+.git
+**/.env*
+frontend

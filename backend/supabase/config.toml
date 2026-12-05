@@ -1,0 +1,39 @@
+# Local Supabase stack (`supabase start`). Cloud settings live in the dashboard; see SPEC §15.2.
+project_id = "qless"
+
+[api]
+enabled = true
+port = 54321
+
+[db]
+port = 54322
+
+[studio]
+enabled = true
+port = 54323
+
+[auth]
+enabled = true
+site_url = "http://localhost:3000"
+
+[auth.sms]
+enable_signup = true
+enable_confirmations = false
+
+# Fixed OTPs for demo numbers, so no SMS is sent locally.
+# Keys are phone numbers without the leading "+".
+#   919000000001 admin, 919000000002 minion 1, 919000000003 minion 2, 919000000010..19 users
+[auth.sms.test_otp]
+919000000001 = "123456"
+919000000002 = "123456"
+919000000003 = "123456"
+919000000010 = "123456"
+919000000011 = "123456"
+919000000012 = "123456"
+919000000013 = "123456"
+919000000014 = "123456"
+919000000015 = "123456"
+919000000016 = "123456"
+919000000017 = "123456"
+919000000018 = "123456"
+919000000019 = "123456"

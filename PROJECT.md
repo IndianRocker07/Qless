@@ -67,14 +67,14 @@ The names **Admin**, **Minion** and **User** are official and appear in the UI.
 
 ```
                 ┌─────────────────────────────────────────────┐
-                │  apps/web  (Next.js static export,          │
+                │  frontend/ (Next.js static export,          │
                 │            Cloudflare Pages)                │
                 │  User · Minion · Admin · Display routes     │
                 └──────┬───────────────┬──────────────┬───────┘
                        │ REST (JWT)    │ Auth (OTP)   │ Realtime (subscribe)
                        ▼               ▼              ▼
 ┌──────────────────────────────┐   ┌───────────────────────────────┐
-│ apps/api (Node+Hono, Fly.io) │   │ Supabase                      │
+│ backend  (Node+Hono, Fly.io) │   │ Supabase                      │
 │  • HTTP API (all writes)     │──▶│  • Postgres (single DB)       │
 │  • Worker (pg-boss jobs):    │   │  • Auth (phone OTP)           │
 │    notifications, timers,    │──▶│  • Realtime (broadcast)       │
@@ -84,7 +84,7 @@ The names **Admin**, **Minion** and **User** are official and appear in the UI.
                ▼
            User devices
 
-packages/shared — zod schemas, enums, API contract, pure domain logic, mock fixtures
+shared — zod schemas, enums, API contract, pure domain logic, mock fixtures
                   (imported by BOTH web and api; this is what lets FE and BE be built in parallel)
 ```
 
@@ -101,7 +101,7 @@ packages/shared — zod schemas, enums, API contract, pure domain logic, mock fi
 |---|---|
 | Monorepo | pnpm workspaces + Turborepo, TypeScript strict |
 | Frontend | Next.js (App Router) + React + Tailwind + shadcn/ui + TanStack Query + react-hook-form, PWA (manifest + service worker) |
-| Frontend hosting | **Cloudflare Pages**, as a static export (`output: 'export'` → `apps/web/out`). Dynamic IDs travel in query strings; short shareable links (`/b/{slug}`, `/t/{id}`) are mapped by Pages `_redirects`. See SPEC §13.2 and §15.3. |
+| Frontend hosting | **Cloudflare Pages**, as a static export (`output: 'export'` → `frontend/out`). Dynamic IDs travel in query strings; short shareable links (`/b/{slug}`, `/t/{id}`) are mapped by Pages `_redirects`. See SPEC §13.2 and §15.3. |
 | Backend | Node 22 + Hono, zod validation, Drizzle ORM + postgres.js |
 | Jobs | pg-boss, a Postgres-backed queue in the same database |
 | Database / Auth / Realtime | Supabase (Postgres, phone OTP auth, Realtime broadcast) in the Mumbai region |
@@ -114,14 +114,13 @@ packages/shared — zod schemas, enums, API contract, pure domain logic, mock fi
 
 ```
 qless/
-├─ apps/
-│  ├─ web/          Next.js frontend (all four interfaces)
-│  └─ api/          Hono HTTP API + background worker
-├─ packages/
-│  └─ shared/       zod schemas, enums, API contract, domain logic, fixtures
-├─ supabase/        local Supabase config (auth test OTPs), RLS SQL, seed
+├─ backend/        Hono API + worker (package `backend`): Dockerfile, fly.toml, drizzle.config.ts,
+│                  drizzle/ (SQL migrations), src/, test/, supabase/ (config.toml + sql/rls.sql, seed)
+├─ frontend/       Next.js web app, all four interfaces (package `web`; to be built)
+├─ shared/         @qless/shared: zod schemas, enums, API contract, domain logic, fixtures
+│                  (imported by both backend and frontend)
 ├─ PROJECT.md  PRD.md  SPEC.md
-└─ turbo.json  pnpm-workspace.yaml  package.json
+└─ package.json  pnpm-workspace.yaml (backend, shared, frontend)  turbo.json  tsconfig.base.json
 ```
 
 ## 8. Roadmap

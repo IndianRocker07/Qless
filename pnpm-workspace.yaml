@@ -1,0 +1,8 @@
+packages:
+  - "backend"
+  - "shared"
+  - "frontend"
+onlyBuiltDependencies:
+  - esbuild
+  - "@embedded-postgres/windows-x64"
+  - "@embedded-postgres/linux-x64"

@@ -1,0 +1,10 @@
+node_modules/
+dist/
+out/
+.next/
+.turbo/
+coverage/
+.env
+.env.local
+*.log
+.pg-test/

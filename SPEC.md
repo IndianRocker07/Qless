@@ -2,7 +2,7 @@
 
 **Version:** 1.0 (Phase 1)  ·  **Date:** 2026-12-05  ·  **Related:** [PROJECT.md](./PROJECT.md), [PRD.md](./PRD.md)
 
-This spec is written so that **frontend and backend can be built in parallel by different people** once Milestone 0 (contract freeze, §17) is done. The contract between them is the `packages/shared` package: enums, zod schemas, the API contract, realtime event types and mock fixtures. If a change affects both sides, it goes into `shared` first, in its own PR.
+This spec is written so that **frontend and backend can be built in parallel by different people** once Milestone 0 (contract freeze, §17) is done. The contract between them is the `shared` package: enums, zod schemas, the API contract, realtime event types and mock fixtures. If a change affects both sides, it goes into `shared` first, in its own PR.
 
 ---
 
@@ -37,8 +37,8 @@ This spec is written so that **frontend and backend can be built in parallel by 
    │  ② REST  https://api.qless…/v1/*   Authorization: Bearer <JWT>
    │  ③ Supabase Realtime: subscribe to broadcast topics (read-only signals)
    ▼
- apps/web (Next.js static export on Cloudflare Pages) ── static HTML/JS only; no server, no DB access
- apps/api (Node 22, Hono) on Fly.io, region bom (Mumbai)
+ frontend (Next.js static export on Cloudflare Pages) ── static HTML/JS only; no server, no DB access
+ backend (Node 22, Hono) on Fly.io, region bom (Mumbai)
    ├─ HTTP layer: validate (zod) → authenticate (JWKS) → authorise (role/branch) → use-case
    ├─ Use-cases: Postgres transactions with row locks → return { result, effects }
    ├─ Effects (after commit): publish realtime signals, enqueue jobs
@@ -47,11 +47,11 @@ This spec is written so that **frontend and backend can be built in parallel by 
 ```
 
 **Hard rules**
-1. **Only `apps/api` reads or writes business tables.** RLS is enabled on every table with no policies for the `anon` and `authenticated` roles, so direct client access is denied by default.
+1. **Only `backend` reads or writes business tables.** RLS is enabled on every table with no policies for the `anon` and `authenticated` roles, so direct client access is denied by default.
 2. **The frontend uses Supabase only for Auth and Realtime subscriptions.**
 3. **Realtime payloads contain no personal data**: IDs, counts, token labels and versions only. Clients refetch details through the API.
 4. **Every state change on a ticket writes a `ticket_events` row** in the same transaction.
-5. **Pure domain logic** (ordering, lanes, ETA, geofence, slot math, state transitions) lives in `packages/shared/src/domain`. It has no I/O and is unit-tested. The API uses it as the source of truth; the web app uses it for previews such as the client-side geofence check and countdowns.
+5. **Pure domain logic** (ordering, lanes, ETA, geofence, slot math, state transitions) lives in `shared/src/domain`. It has no I/O and is unit-tested. The API uses it as the source of truth; the web app uses it for previews such as the client-side geofence check and countdowns.
 6. **All times are stored as `timestamptz` (UTC).** Day boundaries, token resets and schedules are computed in the branch timezone (`Asia/Kolkata`).
 
 ---
@@ -60,30 +60,35 @@ This spec is written so that **frontend and backend can be built in parallel by 
 
 ```
 qless/
+├─ backend/                     # Hono API + worker, package `backend` (§14)
+│  ├─ Dockerfile                # built from repo root (§15.3.2)
+│  ├─ fly.toml                  # Fly.io app config (§15.3.2)
+│  ├─ drizzle.config.ts
+│  ├─ drizzle/                  # SQL migrations (drizzle-kit output)
+│  ├─ src/                      # HTTP app, worker, db, routes, usecases
+│  ├─ test/
+│  └─ supabase/
+│     ├─ config.toml            # local stack; [auth.sms.test_otp] demo numbers
+│     └─ sql/rls.sql            # enable RLS deny-all on all public tables (run after migrations)
+├─ frontend/                    # Next.js web app, package `web` (§13)
+├─ shared/                      # @qless/shared: zod schemas, enums, API contract, domain logic, fixtures
+│  ├─ src/
+│  │  ├─ enums.ts               # TicketStatus, Lane, ServiceMode, BranchType, ... (as const + zod)
+│  │  ├─ config/                # BranchSettings, ServiceConfig, MinionPermissions schemas + presets + merge
+│  │  ├─ schemas/               # request/response DTO schemas (one file per resource)
+│  │  ├─ contract.ts            # the API contract: every endpoint's method, path, auth, schemas
+│  │  ├─ client.ts              # typed fetch client generated from contract (used by web)
+│  │  ├─ errors.ts              # ErrorCode enum + default messages
+│  │  ├─ realtime.ts            # topic builders + event payload schemas
+│  │  ├─ domain/                # pure functions: ordering, lanes, eta, geofence, slots, stateMachine, tokens, time
+│  │  └─ fixtures/              # realistic sample DTOs for mocks/tests/storybook
+│  └─ test/
+├─ docs/                        # (optional) ADRs, diagrams
 ├─ package.json                 # root scripts: dev, build, test, lint, db:*, seed
-├─ pnpm-workspace.yaml
+├─ pnpm-workspace.yaml          # backend, shared, frontend
 ├─ turbo.json
-├─ .env.example
-├─ supabase/
-│  ├─ config.toml               # local stack; [auth.sms.test_otp] demo numbers
-│  └─ sql/rls.sql               # enable RLS deny-all on all public tables (run after migrations)
-├─ packages/
-│  └─ shared/
-│     ├─ src/
-│     │  ├─ enums.ts            # TicketStatus, Lane, ServiceMode, BranchType, ... (as const + zod)
-│     │  ├─ config/             # BranchSettings, ServiceConfig, MinionPermissions schemas + presets + merge
-│     │  ├─ schemas/            # request/response DTO schemas (one file per resource)
-│     │  ├─ contract.ts         # the API contract: every endpoint's method, path, auth, schemas
-│     │  ├─ client.ts           # typed fetch client generated from contract (used by web)
-│     │  ├─ errors.ts           # ErrorCode enum + default messages
-│     │  ├─ realtime.ts         # topic builders + event payload schemas
-│     │  ├─ domain/             # pure functions: ordering, lanes, eta, geofence, slots, stateMachine, tokens, time
-│     │  └─ fixtures/           # realistic sample DTOs for mocks/tests/storybook
-│     └─ test/
-├─ apps/
-│  ├─ api/                      # §14
-│  └─ web/                      # §13
-└─ docs/                        # (optional) ADRs, diagrams
+├─ tsconfig.base.json
+└─ .env.example
 ```
 
 ---
@@ -133,7 +138,7 @@ Branch 1─* Announcement
 Service 1─* ServiceStatsHourly
 ```
 
-### 4.2 Enums (`packages/shared/src/enums.ts`)
+### 4.2 Enums (`shared/src/enums.ts`)
 
 ```ts
 BranchType      = 'public_service' | 'restaurant' | 'other'
@@ -212,7 +217,7 @@ Any other combination → `409 INVALID_STATE_TRANSITION`.
 
 ## 5. Database schema
 
-The Drizzle schema in `apps/api/src/db/schema.ts` is the source of truth. The DDL below shows intent. Every table has `created_at timestamptz default now()`; mutable tables also have `updated_at`.
+The Drizzle schema in `backend/src/db/schema.ts` is the source of truth. The DDL below shows intent. Every table has `created_at timestamptz default now()`; mutable tables also have `updated_at`.
 
 ```sql
 -- Users (mirror of auth.users; created lazily on first API call)
@@ -452,7 +457,7 @@ create table daily_user_counts (               -- daily ticket limit
 );
 ```
 
-**RLS** (`supabase/sql/rls.sql`): `alter table <t> enable row level security;` for every table above, with **no policies**. The API connects as the `postgres` role, which bypasses RLS. pg-boss creates its own `pgboss` schema.
+**RLS** (`backend/supabase/sql/rls.sql`): `alter table <t> enable row level security;` for every table above, with **no policies**. The API connects as the `postgres` role, which bypasses RLS. pg-boss creates its own `pgboss` schema.
 
 **Position key semantics.** Waiting tickets within a `(service_id, lane)` are ordered by `position_key ASC`. Keys are epoch milliseconds (numeric). Moving a ticket between two others assigns the midpoint (§7.3). Scale 6 allows about 20 successive halvings at the same spot. If the gap between neighbours drops below `0.001`, the lane is renormalised: keys are reassigned to `1000 × rank` from the first key's base, in one statement.
 
@@ -460,7 +465,7 @@ create table daily_user_counts (               -- daily ticket limit
 
 ## 6. Configuration schemas, defaults and presets
 
-All live in `packages/shared/src/config/`. **Stored config is fully materialised**: when saving, the API merges `preset ← existing ← patch`, validates the result and stores the whole object. Readers never deal with missing keys.
+All live in `shared/src/config/`. **Stored config is fully materialised**: when saving, the API merges `preset ← existing ← patch`, validates the result and stores the whole object. Readers never deal with missing keys.
 
 ### 6.1 BranchSettings
 
@@ -1071,7 +1076,7 @@ Registry: `web_push` → `WebPushAdapter`. `sms`, `voice` and `whatsapp` → `Mo
 - The service worker shows the notification. On click it focuses or opens `url`.
 - A user can have several subscriptions. Send to all of them. Responses 404 or 410 → prune.
 
-### 11.3 Templates (`api/src/notifications/templates.ts`)
+### 11.3 Templates (`backend/src/notifications/templates.ts`)
 Keyed by `trigger`, English strings with `{var}` placeholders, as in PRD §9. Variables: `token, branch, service, counter, position, eta, time, mins`. SMS is capped at 160 characters. Voice uses the text-to-speech form, where tokens are spoken letter by letter (`A 0 4 2`).
 
 ### 11.4 Dev inbox
@@ -1093,7 +1098,7 @@ Keyed by `trigger`, English strings with `{var}` placeholders, as in PRD §9. Va
 ### 12.1 Authentication
 - Supabase Auth, **phone + SMS OTP**. The web app uses `supabase.auth.signInWithOtp({ phone })` then `verifyOtp({ phone, token, type: 'sms' })`.
 - Phone input: users type 10 digits; the client normalises to `+91XXXXXXXXXX` (shared `normalizeIndianPhone`, also used by the API for staff phones).
-- **Local and demo**: `supabase/config.toml` → `[auth.sms.test_otp]` maps demo numbers to fixed codes, so no SMS is needed. Cloud demo: configure test phone numbers in the Supabase dashboard, or a Twilio Verify trial. Production needs DLT-registered templates through an Indian SMS provider.
+- **Local and demo**: `backend/supabase/config.toml` → `[auth.sms.test_otp]` maps demo numbers to fixed codes, so no SMS is needed. Cloud demo: configure test phone numbers in the Supabase dashboard, or a Twilio Verify trial. Production needs DLT-registered templates through an Indian SMS provider.
 - API verification: `jose.jwtVerify(token, createRemoteJWKSet(SUPABASE_JWKS_URL), { issuer: `${SUPABASE_URL}/auth/v1`, audience: 'authenticated' })`. If the project still uses the legacy HS256 secret, verify with `SUPABASE_JWT_SECRET`. Claims used: `sub` (user ID) and `phone`.
 - Lazy user provisioning: `authMiddleware` upserts `users(id, phone)` on first sight (cached in memory for 5 min).
 
@@ -1123,11 +1128,11 @@ Keyed by `trigger`, English strings with `{var}` placeholders, as in PRD §9. Va
 
 ---
 
-## 13. Frontend specification (`apps/web`)
+## 13. Frontend specification (`frontend`)
 
 ### 13.1 Principles
 - **One Next.js app, four surfaces**, split by route groups with separate layouts. Each surface's bundle stays small (no admin code in user routes).
-- **Static export, pure client of the API.** `next.config.ts` sets `output: 'export'`, `trailingSlash: true` and `images: { unoptimized: true }`. `next build` writes plain HTML/JS/CSS to `apps/web/out`, which is deployed to **Cloudflare Pages**. Because there is no server at runtime, these are **not allowed**: Server Actions, route handlers (`app/api/*`), `middleware.ts`, `cookies()`/`headers()`, dynamic `fetch` in server components, ISR, `next/image` optimisation, and `redirects`/`rewrites`/`headers` in `next.config` (use Pages `public/_redirects` and `public/_headers` instead). Pages are client components (`'use client'`) under a static layout. All data comes from the Fly.io API at runtime.
+- **Static export, pure client of the API.** `next.config.ts` sets `output: 'export'`, `trailingSlash: true` and `images: { unoptimized: true }`. `next build` writes plain HTML/JS/CSS to `frontend/out`, which is deployed to **Cloudflare Pages**. Because there is no server at runtime, these are **not allowed**: Server Actions, route handlers (`app/api/*`), `middleware.ts`, `cookies()`/`headers()`, dynamic `fetch` in server components, ISR, `next/image` optimisation, and `redirects`/`rewrites`/`headers` in `next.config` (use Pages `public/_redirects` and `public/_headers` instead). Pages are client components (`'use client'`) under a static layout. All data comes from the Fly.io API at runtime.
 - **No dynamic route segments** (`[slug]`, `[id]`). A static export can only pre-render known paths, and branches and tickets are created at runtime. IDs travel in the **query string** (`/ticket/?id=…`), read with `useSearchParams()` inside a `<Suspense>` boundary (required for static export). Short, pretty links for QR codes, SMS and push are kept by **Cloudflare Pages `_redirects`** (§13.2.1).
 - **Mobile-first**; the admin is also usable on a laptop.
 - **Mock-first development**: with `NEXT_PUBLIC_API_MOCKING=true`, MSW serves responses from `shared/fixtures`. Contract types come from `shared`.
@@ -1135,7 +1140,7 @@ Keyed by `trigger`, English strings with `{var}` placeholders, as in PRD §9. Va
 ### 13.2 Structure
 
 ```
-apps/web/
+frontend/
 ├─ public/
 │  ├─ _redirects                         # Cloudflare Pages: pretty links → static pages (§13.2.1)
 │  ├─ _headers                           # Cloudflare Pages: security + caching headers (§13.2.2)
@@ -1312,15 +1317,16 @@ apps/web/
 
 ---
 
-## 14. Backend specification (`apps/api`)
+## 14. Backend specification (`backend`)
 
 ### 14.1 Structure
 
 ```
-apps/api/
+backend/
 ├─ Dockerfile               # built from repo root (§15.3.2)
 ├─ fly.toml                 # Fly.io app config (§15.3.2)
 ├─ drizzle.config.ts
+├─ drizzle/                 # SQL migrations (drizzle-kit output)
 ├─ src/
 │  ├─ index.ts              # boots HTTP server (+ worker if RUN_WORKER=true)
 │  ├─ worker.ts             # standalone worker entry (for later split via Fly [processes])
@@ -1330,8 +1336,7 @@ apps/api/
 │  ├─ db/
 │  │  ├─ schema.ts          # Drizzle tables (source of truth)
 │  │  ├─ client.ts          # postgres.js pool (DATABASE_URL), drizzle instance
-│  │  ├─ tx.ts              # withTx(fn) helper; effects collector
-│  │  └─ migrations/        # drizzle-kit output
+│  │  └─ tx.ts              # withTx(fn) helper; effects collector
 │  ├─ middleware/  requestId.ts  logger.ts  cors.ts  auth.ts  staff.ts  rateLimit.ts  errorHandler.ts
 │  ├─ routes/               # thin: parse with contract schemas → call use-case → map DTO
 │  │  ├─ public.ts  me.ts  tickets.ts  push.ts  staff.ts  minion.ts  dev.ts  webhooks.ts
@@ -1389,7 +1394,7 @@ export async function withTx<T>(fn: (tx: Tx, fx: Effect[]) => Promise<T>): Promi
 
 ### 15.1 Environment variables
 
-`apps/web` (`.env.local` locally; **Cloudflare Pages → Settings → Environment variables** for Production and Preview). Because the site is a static export, these are **baked in at build time**: changing one needs a redeploy. Never put secrets here.
+`frontend` (`.env.local` locally; **Cloudflare Pages → Settings → Environment variables** for Production and Preview). Because the site is a static export, these are **baked in at build time**: changing one needs a redeploy. Never put secrets here.
 | Var | Example |
 |---|---|
 | `NEXT_PUBLIC_APP_URL` | `https://qless.example.com` (or `https://qless-web.pages.dev`) |
@@ -1400,7 +1405,7 @@ export async function withTx<T>(fn: (tx: Tx, fx: Effect[]) => Promise<T>): Promi
 | `NEXT_PUBLIC_API_MOCKING` | `false` |
 | `NEXT_PUBLIC_DEV_TOOLS` | `true` in demo (shows dev inbox and simulate buttons) |
 
-`apps/api` (`.env` locally; **`fly secrets set …`** for secrets, `[env]` in `fly.toml` for non-secrets)
+`backend` (`.env` locally; **`fly secrets set …`** for secrets, `[env]` in `fly.toml` for non-secrets)
 | Var | Notes |
 |---|---|
 | `PORT` | `8787` (matches `internal_port` in `fly.toml`) |
@@ -1422,12 +1427,13 @@ export async function withTx<T>(fn: (tx: Tx, fx: Effect[]) => Promise<T>): Promi
 ### 15.2 Local development
 ```bash
 pnpm i
-supabase start                      # prints local URL, keys; Studio at :54323
-cp .env.example apps/api/.env && cp .env.example apps/web/.env.local   # fill from supabase start output
-pnpm db:migrate                     # drizzle-kit migrate (DATABASE_DIRECT_URL) + psql -f supabase/sql/rls.sql
+cd backend && supabase start        # run from backend/; prints local URL, keys; Studio at :54323
+cd ..                               # back to the repo root
+cp backend/.env.example backend/.env && cp .env.example frontend/.env.local   # fill from supabase start output
+pnpm db:migrate                     # drizzle-kit migrate (DATABASE_DIRECT_URL) + psql -f backend/supabase/sql/rls.sql
 pnpm seed                           # demo branch, staff with test phones, 4 weeks history
 pnpm dev                            # turbo: web :3000, api :8787 (+worker)
-pnpm --filter shared test --watch
+pnpm --filter @qless/shared test --watch
 ```
 Test OTP numbers (local `config.toml`, mirrored in the cloud dashboard):
 `+919000000001` → admin, `+919000000002` → minion 1, `+919000000003` → minion 2, `+919000000010..19` → users. OTP `123456`.
@@ -1436,8 +1442,8 @@ Test OTP numbers (local `config.toml`, mirrored in the cloud dashboard):
 
 | Piece | Where | How |
 |---|---|---|
-| Frontend | **Cloudflare Pages** (static) | Build `apps/web` → upload `apps/web/out` |
-| Backend (API + worker) | **Fly.io**, app `qless-api`, region `bom` | Docker image from `apps/api/Dockerfile` |
+| Frontend | **Cloudflare Pages** (static) | Build `frontend` → upload `frontend/out` |
+| Backend (API + worker) | **Fly.io**, app `qless-api`, region `bom` | Docker image from `backend/Dockerfile` |
 | DB / Auth / Realtime | **Supabase** cloud, `ap-south-1` (Mumbai) | Migrations from CI or locally |
 
 Fly's `bom` region and Supabase's `ap-south-1` are both in Mumbai, so API ↔ DB latency stays at a few milliseconds.
@@ -1447,27 +1453,27 @@ Fly's `bom` region and Supabase's `ap-south-1` are both in Mumbai, so API ↔ DB
   - Framework preset: *None* (static export, not the Next.js-on-Workers preset)
   - Root directory: `/` (monorepo root)
   - Build command: `pnpm install --frozen-lockfile && pnpm --filter web build`
-  - Build output directory: `apps/web/out`
+  - Build output directory: `frontend/out`
   - Environment variables: `NODE_VERSION=22`, `PNPM_VERSION=9`, plus every `NEXT_PUBLIC_*` in §15.1, separately for **Production** and **Preview**
-- CI alternative: `pnpm --filter web build && npx wrangler pages deploy apps/web/out --project-name qless-web --branch $BRANCH`.
+- CI alternative: `pnpm --filter web build && npx wrangler pages deploy frontend/out --project-name qless-web --branch $BRANCH`.
 - `out/` contains `_redirects`, `_headers`, `404.html`, `sw.js` and `manifest.webmanifest` copied from `public/`.
 - Every PR gets a preview URL `https://<hash>.qless-web.pages.dev`, which is allowed by the API through `WEB_ORIGIN_PATTERN`. Previews point at the **same staging API** (`NEXT_PUBLIC_API_URL` in Preview env).
 - Custom domain (optional): `qless.example.com` → Pages. Add it to `WEB_ORIGIN`.
-- **Build-time guard:** `next build` fails if any page uses a dynamic segment or server-only API. CI also runs `test -f apps/web/out/ticket/index.html && test -f apps/web/out/_redirects`.
+- **Build-time guard:** `next build` fails if any page uses a dynamic segment or server-only API. CI also runs `test -f frontend/out/ticket/index.html && test -f frontend/out/_redirects`.
 
 #### 15.3.2 Backend → Fly.io
-`apps/api/Dockerfile` is multi-stage and built **from the monorepo root** so it can reach `packages/shared`:
+`backend/Dockerfile` is multi-stage and built **from the monorepo root** so it can reach `shared`:
 ```dockerfile
 FROM node:22-slim AS build
 RUN corepack enable
 WORKDIR /repo
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json turbo.json ./
-COPY packages/shared/package.json packages/shared/
-COPY apps/api/package.json apps/api/
-RUN pnpm install --frozen-lockfile --filter api...
-COPY packages/shared packages/shared
-COPY apps/api apps/api
-RUN pnpm --filter api... build && pnpm deploy --filter api --prod /out
+COPY shared/package.json shared/
+COPY backend/package.json backend/
+RUN pnpm install --frozen-lockfile --filter backend...
+COPY shared shared
+COPY backend backend
+RUN pnpm --filter backend... build && pnpm deploy --filter backend --prod /out
 
 FROM node:22-slim
 WORKDIR /app
@@ -1477,7 +1483,7 @@ EXPOSE 8787
 CMD ["node", "dist/index.js"]
 ```
 
-`apps/api/fly.toml`:
+`backend/fly.toml`:
 ```toml
 app = "qless-api"
 primary_region = "bom"
@@ -1520,8 +1526,8 @@ fly secrets set -a qless-api \
   DATABASE_URL=… DATABASE_DIRECT_URL=… SUPABASE_URL=… SUPABASE_SECRET_KEY=… SUPABASE_JWKS_URL=… \
   VAPID_PUBLIC_KEY=… VAPID_PRIVATE_KEY=… VAPID_SUBJECT=mailto:… \
   WEB_ORIGIN=… WEB_ORIGIN_PATTERN=… APP_URL=… DEV_ROUTES_ENABLED=true
-# deploy from the repo root so the Docker build context includes packages/shared
-fly deploy . --config apps/api/fly.toml --dockerfile apps/api/Dockerfile --remote-only
+# deploy from the repo root so the Docker build context includes shared/
+fly deploy . --config backend/fly.toml --dockerfile backend/Dockerfile --remote-only
 fly scale count 1 -a qless-api     # Phase 1: exactly one machine (in-memory rate limiter; one worker)
 ```
 - **Phase 1: one machine** runs both HTTP and the worker. pg-boss is safe with several instances, but the in-memory rate limiter and caches assume one. To scale later, split with Fly `[processes]` (`app = "node dist/index.js"` with `RUN_WORKER=false`, `worker = "node dist/worker.js"`) and move rate limiting into Postgres.
@@ -1538,8 +1544,8 @@ fly scale count 1 -a qless-api     # Phase 1: exactly one machine (in-memory rat
 | Workflow | Trigger | Steps |
 |---|---|---|
 | `ci.yml` | PR | `pnpm i` → `lint` → `typecheck` → `test` (Postgres service container) → `web build` (catches static-export violations) |
-| `deploy-api.yml` | push to `main` touching `apps/api/**` or `packages/shared/**` | `superfly/flyctl-actions/setup-flyctl` → `flyctl deploy . --config apps/api/fly.toml --dockerfile apps/api/Dockerfile --remote-only` with secret `FLY_API_TOKEN` |
-| `deploy-web.yml` | push to `main` touching `apps/web/**` or `packages/shared/**` (skip if using Pages Git integration) | build → `wrangler pages deploy apps/web/out --project-name qless-web` with `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` |
+| `deploy-api.yml` | push to `main` touching `backend/**` or `shared/**` | `superfly/flyctl-actions/setup-flyctl` → `flyctl deploy . --config backend/fly.toml --dockerfile backend/Dockerfile --remote-only` with secret `FLY_API_TOKEN` |
+| `deploy-web.yml` | push to `main` touching `frontend/**` or `shared/**` (skip if using Pages Git integration) | build → `wrangler pages deploy frontend/out --project-name qless-web` with `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` |
 
 **Deploy order** when the contract changes: deploy the API first (it stays backward compatible for one release), then the web app.
 
@@ -1562,7 +1568,7 @@ fly scale count 1 -a qless-api     # Phase 1: exactly one machine (in-memory rat
 ### 17.1 Milestone 0 — Contract freeze (everyone, first block of time)
 Deliverables (merged to `main` before anyone splits off):
 1. Monorepo scaffold (pnpm, turbo, tsconfig, eslint/prettier, CI skeleton).
-2. `packages/shared`: enums, config schemas + presets, all DTO schemas, `contract.ts`, `errors.ts`, `realtime.ts`, **fixtures for every response**, and the domain function **signatures** (with an implementation where trivial).
+2. `shared`: enums, config schemas + presets, all DTO schemas, `contract.ts`, `errors.ts`, `realtime.ts`, **fixtures for every response**, and the domain function **signatures** (with an implementation where trivial).
 3. Drizzle `schema.ts` reviewed against §5.
 4. A Supabase project (cloud) plus local `config.toml` with test OTPs.
 5. Web: MSW wired to fixtures, so screens can be built on day one.

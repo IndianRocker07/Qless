@@ -1,0 +1,20 @@
+/** Stable sample identifiers shared by all fixtures. */
+export const ID = {
+  user: '0b1f6c1e-3a8d-4c1e-9d5a-1a2b3c4d5e01',
+  adminUser: '0b1f6c1e-3a8d-4c1e-9d5a-1a2b3c4d5e02',
+  branch: '7d2a9f10-5b6c-4e7d-8a91-0c1d2e3f4a01',
+  svcGeneral: '7d2a9f10-5b6c-4e7d-8a91-0c1d2e3f4b01',
+  svcDocs: '7d2a9f10-5b6c-4e7d-8a91-0c1d2e3f4b02',
+  counter1: '7d2a9f10-5b6c-4e7d-8a91-0c1d2e3f4c01',
+  counter2: '7d2a9f10-5b6c-4e7d-8a91-0c1d2e3f4c02',
+  staffAdmin: '7d2a9f10-5b6c-4e7d-8a91-0c1d2e3f4d01',
+  staffMinion: '7d2a9f10-5b6c-4e7d-8a91-0c1d2e3f4d02',
+  ticketMine: '7d2a9f10-5b6c-4e7d-8a91-0c1d2e3f4e01',
+  ticketCurrent: '7d2a9f10-5b6c-4e7d-8a91-0c1d2e3f4e02',
+  ticketNext: '7d2a9f10-5b6c-4e7d-8a91-0c1d2e3f4e03',
+  slot1: '7d2a9f10-5b6c-4e7d-8a91-0c1d2e3f4f01',
+  slot2: '7d2a9f10-5b6c-4e7d-8a91-0c1d2e3f4f02',
+  slot3: '7d2a9f10-5b6c-4e7d-8a91-0c1d2e3f4f03',
+  announcement: '7d2a9f10-5b6c-4e7d-8a91-0c1d2e3f5001',
+  notification: '7d2a9f10-5b6c-4e7d-8a91-0c1d2e3f5101',
+} as const;
